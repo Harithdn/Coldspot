@@ -1,0 +1,13 @@
+{# Card wrapper around the Wi-Fi panel body, with a Refresh button. #}
+<section class="card">
+  <header class="card__header">
+    <h2 class="card__title">Current Wi-Fi connection</h2>
+    <a class="btn btn--ghost btn--small"
+       href="{{ request.full_path }}"
+       data-wifi-refresh
+       data-wifi-url="{{ url_for('measurement.wifi_panel') }}">Refresh</a>
+  </header>
+  <div data-wifi-body>
+    {% include "partials/wifi_panel.html" %}
+  </div>
+</section>

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}New survey &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Create a survey</h1>
+    <p class="page-header__sub">Describe the area and choose the size of its measurement grid.</p>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('survey.create_survey') }}" class="card form form--narrow" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-field {% if errors.name %}has-error{% endif %}">
+    <label for="name">Survey name</label>
+    <input type="text" id="name" name="name" maxlength="100" required
+           value="{{ form.get('name', '') }}" placeholder="Computer Lab"
+           {% if errors.name %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
+    {% if errors.name %}<p class="field-error" id="name-error">{{ errors.name }}</p>{% endif %}
+  </div>
+
+  <div class="form-field {% if errors.building %}has-error{% endif %}">
+    <label for="building">Building</label>
+    <input type="text" id="building" name="building" maxlength="100" required
+           value="{{ form.get('building', '') }}" placeholder="Engineering Block"
+           {% if errors.building %}aria-invalid="true" aria-describedby="building-error"{% endif %}>
+    {% if errors.building %}<p class="field-error" id="building-error">{{ errors.building }}</p>{% endif %}
+  </div>
+
+  <div class="form-field {% if errors.floor %}has-error{% endif %}">
+    <label for="floor">Floor number</label>
+    <input type="number" id="floor" name="floor" required step="1" min="-10" max="200"
+           value="{{ form.get('floor', '') }}" placeholder="2"
+           {% if errors.floor %}aria-invalid="true" aria-describedby="floor-error"{% endif %}>
+    <p class="field-hint">Use 0 for the ground floor and -1 for the first basement.</p>
+    {% if errors.floor %}<p class="field-error" id="floor-error">{{ errors.floor }}</p>{% endif %}
+  </div>
+
+  <div class="form-row">
+    <div class="form-field {% if errors.grid_width %}has-error{% endif %}">
+      <label for="grid_width">Grid width (columns)</label>
+      <input type="number" id="grid_width" name="grid_width" required step="1" min="1" max="{{ max_grid_size }}"
+             value="{{ form.get('grid_width', '') }}" placeholder="5"
+             {% if errors.grid_width %}aria-invalid="true" aria-describedby="grid_width-error"{% endif %}>
+      {% if errors.grid_width %}<p class="field-error" id="grid_width-error">{{ errors.grid_width }}</p>{% endif %}
+    </div>
+
+    <div class="form-field {% if errors.grid_height %}has-error{% endif %}">
+      <label for="grid_height">Grid height (rows)</label>
+      <input type="number" id="grid_height" name="grid_height" required step="1" min="1" max="{{ max_grid_size }}"
+             value="{{ form.get('grid_height', '') }}" placeholder="5"
+             {% if errors.grid_height %}aria-invalid="true" aria-describedby="grid_height-error"{% endif %}>
+      {% if errors.grid_height %}<p class="field-error" id="grid_height-error">{{ errors.grid_height }}</p>{% endif %}
+    </div>
+  </div>
+  <p class="field-hint">Each dimension can be between 1 and {{ max_grid_size }} cells.</p>
+
+  <div class="grid-preview" data-grid-preview data-max="{{ max_grid_size }}" hidden>
+    <p class="grid-preview__title">Grid preview</p>
+    <div class="grid-preview__cells" data-grid-preview-cells></div>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn--ghost" href="{{ url_for('survey.list_surveys_page') }}">Cancel</a>
+    <button type="submit" class="btn btn--primary">Create survey</button>
+  </div>
+</form>
+{% endblock %}

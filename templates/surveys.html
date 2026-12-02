@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "macros.html" import empty_state %}
+
+{% block title %}Surveys &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Surveys</h1>
+    <p class="page-header__sub">Each survey maps one floor of a building on a simple grid.</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--primary" href="{{ url_for('survey.create_survey') }}">New survey</a>
+  </div>
+</div>
+
+{% if stats %}
+  <section class="card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Survey</th>
+            <th>Building</th>
+            <th>Floor</th>
+            <th>Grid</th>
+            <th class="num">Measurements</th>
+            <th class="num">Weak cells</th>
+            <th class="num">Dead zones</th>
+            <th>Created</th>
+            <th class="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in stats %}
+            <tr>
+              <td><strong>{{ item.survey.name }}</strong></td>
+              <td>{{ item.survey.building }}</td>
+              <td>{{ item.survey.floor_label }}</td>
+              <td>{{ item.survey.grid_width }} &times; {{ item.survey.grid_height }}</td>
+              <td class="num">{{ item.measurement_count }}</td>
+              <td class="num">{{ item.weak_cell_count }}</td>
+              <td class="num">{{ item.dead_zone_count }}</td>
+              <td class="nowrap">{{ item.survey.created_at | datetime('%Y-%m-%d %H:%M') }}</td>
+              <td class="actions nowrap">
+                <a class="btn btn--small btn--ghost" href="{{ url_for('measurement.measure_page', survey_id=item.survey.id) }}">Record</a>
+                <a class="btn btn--small btn--ghost" href="{{ url_for('heatmap.heatmap_page', survey_id=item.survey.id) }}">Heatmap</a>
+                <a class="btn btn--small btn--danger-outline"
+                   href="{{ url_for('survey.confirm_delete', survey_id=item.survey.id) }}"
+                   data-confirm-delete
+                   data-survey-name="{{ item.survey.name }}"
+                   data-measurement-count="{{ item.measurement_count }}">Delete</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  {{ empty_state("No surveys yet",
+                 "A survey holds the grid for one area, such as a computer lab or a corridor.",
+                 url_for('survey.create_survey'),
+                 "Create your first survey") }}
+{% endif %}
+{% endblock %}

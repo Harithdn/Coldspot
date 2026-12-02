@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% from "macros.html" import signal_badge, signal_legend, stat_card, empty_state, cell_list %}
+
+{% block title %}Coverage heatmap &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Coverage heatmap</h1>
+    <p class="page-header__sub">Average signal strength per grid cell. Select a cell to inspect its measurements.</p>
+  </div>
+</div>
+
+{% if not survey %}
+  {{ empty_state("Nothing to map yet",
+                 "Create a survey and record measurements to see the coverage heatmap.",
+                 url_for('survey.create_survey'),
+                 "Create a survey") }}
+{% else %}
+  <form method="get" action="{{ url_for('heatmap.heatmap_page') }}" class="card toolbar">
+    <label for="survey_id">Survey</label>
+    <select id="survey_id" name="survey_id" data-auto-submit>
+      {% for item in surveys %}
+        <option value="{{ item.id }}" {% if item.id == survey.id %}selected{% endif %}>
+          {{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }} ({{ item.grid_width }} &times; {{ item.grid_height }})
+        </option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn--ghost">Show</button>
+    <a class="btn btn--primary" href="{{ url_for('measurement.measure_page', survey_id=survey.id) }}">Record measurement</a>
+  </form>
+
+  <section class="stat-grid stat-grid--compact" aria-label="Coverage summary">
+    {{ stat_card("Grid", survey.grid_width ~ " × " ~ survey.grid_height, survey.building ~ " · " ~ survey.floor_label) }}
+    {{ stat_card("Measured cells", analysis.measured_cell_count ~ " / " ~ analysis.total_cells,
+                 analysis.empty_cell_count ~ " cell" ~ ("" if analysis.empty_cell_count == 1 else "s") ~ " without measurements") }}
+    {{ stat_card("Weak cells", analysis.weak_cell_count, "signal in the weak band") }}
+    {{ stat_card("Dead-zone cells", analysis.dead_cell_count, "signal below the dead-zone threshold") }}
+    {{ stat_card("Dead zones", analysis.dead_zone_count,
+                 analysis.isolated_dead_zone_count ~ " isolated single cell" ~ ("" if analysis.isolated_dead_zone_count == 1 else "s")) }}
+  </section>
+
+  <div class="layout layout--heatmap">
+    <section class="card">
+      <header class="card__header">
+        <div>
+          <h2 class="card__title">{{ survey.name }}</h2>
+          <p class="muted">{{ survey.building }} &middot; {{ survey.floor_label }}</p>
+        </div>
+      </header>
+
+      <div class="heatmap"
+           data-heatmap
+           data-heatmap-url="{{ heatmap_url }}"
+           data-measure-url="{{ url_for('measurement.measure_page') }}"
+           {% if initial_cell %}data-initial-cell="{{ initial_cell }}"{% endif %}>
+        <p class="heatmap__status" data-heatmap-status>Loading heatmap&hellip;</p>
+        <svg class="heatmap__svg" data-heatmap-svg role="group"
+             aria-label="Signal strength grid for {{ survey.name }}" hidden></svg>
+      </div>
+      <p class="muted heatmap__hint">
+        Columns are X and rows are Y. Click a cell, or use Tab and Enter, to see its measurements.
+      </p>
+
+      {{ signal_legend(legend_items) }}
+    </section>
+
+    <aside class="card heatmap-details" data-cell-details aria-live="polite">
+      <h2 class="card__title">Cell details</h2>
+      <p class="muted">Select a cell in the grid to see its measurements.</p>
+    </aside>
+  </div>
+
+  <div class="layout layout--two">
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Dead zones</h2>
+      </header>
+      {% if analysis.dead_zones %}
+        <div class="table-wrap">
+          <table class="table table--interactive">
+            <thead>
+              <tr>
+                <th>Zone</th>
+                <th class="num">Cells</th>
+                <th>Average signal</th>
+                <th>Coordinates (x, y)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for zone in analysis.dead_zones %}
+                <tr data-highlight-cells="{% for x, y in zone.cells %}{{ x }},{{ y }}{% if not loop.last %};{% endif %}{% endfor %}"
+                    tabindex="0" role="button"
+                    aria-label="Highlight dead zone {{ zone.zone_id }} ({{ zone.size }} cell{{ '' if zone.size == 1 else 's' }})">
+                  <td class="nowrap">
+                    #{{ zone.zone_id }}
+                    {% if zone.isolated %}<span class="tag">isolated cell</span>{% endif %}
+                  </td>
+                  <td class="num">{{ zone.size }}</td>
+                  <td class="nowrap">{{ zone.avg_dbm | dbm }} {{ signal_badge(category_info['dead_zone']) }}</td>
+                  <td class="coords">{{ cell_list(zone.cells) }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted table-note">
+          Dead-zone cells that share an edge are grouped into one zone. Select a row to highlight it on the grid.
+        </p>
+      {% else %}
+        <p class="muted">No dead zones detected in this survey.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Weak cells</h2>
+      </header>
+      {% if analysis.weak_cells %}
+        <div class="table-wrap">
+          <table class="table table--interactive">
+            <thead>
+              <tr>
+                <th>Cell (x, y)</th>
+                <th>Average signal</th>
+                <th class="num">Readings</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cell in analysis.weak_cells %}
+                <tr data-highlight-cells="{{ cell.x }},{{ cell.y }}" tabindex="0" role="button"
+                    aria-label="Highlight weak cell ({{ cell.x }}, {{ cell.y }})">
+                  <td class="nowrap">({{ cell.x }}, {{ cell.y }})</td>
+                  <td class="nowrap">{{ cell.avg_dbm | dbm }} {{ signal_badge(category_info['weak']) }}</td>
+                  <td class="num">{{ cell.count }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted table-note">Weak cells are reported individually and are not part of a dead zone.</p>
+      {% else %}
+        <p class="muted">No weak cells detected in this survey.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/heatmap.js') }}"></script>
+{% endblock %}
