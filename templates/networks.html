@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% from "macros.html" import empty_state, stat_card, signal_badge %}
+
+{% block title %}Network comparison &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Wi-Fi network comparison</h1>
+    <p class="page-header__sub">Compare coverage from different networks and access points using measurements stored in a survey.</p>
+  </div>
+</div>
+
+{% if not surveys %}
+  {{ empty_state("No surveys yet",
+                 "Create a survey, record measurements for one network, then compare it with another.",
+                 url_for('survey.create_survey'),
+                 "Create a survey") }}
+{% else %}
+  <form method="get" action="{{ url_for('networks.networks_page') }}" class="card toolbar">
+    <label for="survey_id">Survey</label>
+    <select id="survey_id" name="survey_id" data-auto-submit>
+      {% for item in surveys %}
+        <option value="{{ item.id }}" {% if item.id == survey.id %}selected{% endif %}>{{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn--ghost">Load survey</button>
+    <a class="btn btn--primary" href="{{ url_for('measurement.measure_page', survey_id=survey.id) }}">Record measurement</a>
+  </form>
+
+  <section class="card">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">Current connection</h2>
+        <p class="muted">Recording a comparison network requires this computer to be connected to it.</p>
+      </div>
+    </header>
+    {% if current_wifi.connected %}
+      <p>
+        <strong>{{ current_wifi.ssid or "Hidden network" }}</strong>
+        {% if current_wifi.bssid %}<span class="muted">&middot; {{ current_wifi.bssid }}</span>{% endif %}
+        {% if current_wifi.signal_dbm is not none %}<span class="muted">&middot; {{ current_wifi.signal_dbm | dbm }}</span>{% endif %}
+        {% if current_wifi.security %}<span class="muted">&middot; {{ current_wifi.security }}</span>{% endif %}
+      </p>
+    {% else %}
+      <p class="muted">{{ current_wifi.error or "Wi-Fi is not connected." }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">Networks recorded in {{ survey.name }}</h2>
+        <p class="muted">BSSID identifies an access point. Similar SSIDs are not treated as the same access point.</p>
+      </div>
+    </header>
+    {% if summaries %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Network</th>
+              <th class="num">Readings</th>
+              <th class="num">Locations</th>
+              <th>Average</th>
+              <th>Best</th>
+              <th>Worst</th>
+              <th class="num">Weak</th>
+              <th class="num">Dead</th>
+              <th>Acceptable</th>
+              <th>Score</th>
+              <th class="actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for summary in summaries %}
+              <tr>
+                <td>
+                  <strong>{{ summary.identity.label }}</strong><br>
+                  <span class="muted nowrap">{{ (summary.identity.bssid|upper) if summary.identity.bssid else "BSSID unavailable" }}</span>
+                  {% if not summary.identity.is_access_point_specific %}<span class="tag">SSID-level</span>{% endif %}
+                </td>
+                <td class="num">{{ summary.measurement_count }}</td>
+                <td class="num">{{ summary.location_count }}</td>
+                <td class="nowrap">{{ summary.average_dbm | dbm }}</td>
+                <td class="nowrap">{{ summary.best_dbm | dbm }}</td>
+                <td class="nowrap">{{ summary.worst_dbm | dbm }}</td>
+                <td class="num">{{ summary.weak_locations }}</td>
+                <td class="num">{{ summary.dead_locations }}</td>
+                <td class="num">{{ '%.1f'|format(summary.acceptable_percent) }}%</td>
+                <td class="nowrap">
+                  {% if summary.score.available %}{{ '%.1f'|format(summary.score.score) }}{% if summary.score.preliminary %}<span class="tag">preliminary</span>{% endif %}{% else %}N/A{% endif %}
+                </td>
+                <td class="actions nowrap">
+                  <a class="btn btn--small btn--ghost" href="{{ record_urls[summary.identity.key] }}">Record</a>
+                  <a class="btn btn--small btn--ghost" href="{{ url_for('networks.networks_page', survey_id=survey.id, first=summary.identity.key, second=second.identity.key if second else none) }}">Set A</a>
+                  <a class="btn btn--small btn--ghost" href="{{ url_for('networks.networks_page', survey_id=survey.id, first=first.identity.key if first else none, second=summary.identity.key) }}">Set B</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No measurements have been recorded for this survey yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">Coverage comparison</h2>
+        <p class="muted">Select two networks. Where possible, matching locations are compared directly.</p>
+      </div>
+    </header>
+    {% if summaries|length >= 2 %}
+      <form method="get" action="{{ url_for('networks.networks_page') }}" class="toolbar">
+        <input type="hidden" name="survey_id" value="{{ survey.id }}">
+        <label for="first">Network A</label>
+        <select id="first" name="first">
+          {% for summary in summaries %}
+            <option value="{{ summary.identity.key }}" {% if first and summary.identity.key == first.identity.key %}selected{% endif %}>{{ summary.identity.description }}</option>
+          {% endfor %}
+        </select>
+        <label for="second">Network B</label>
+        <select id="second" name="second">
+          {% for summary in summaries %}
+            <option value="{{ summary.identity.key }}" {% if second and summary.identity.key == second.identity.key %}selected{% endif %}>{{ summary.identity.description }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn--primary">Compare</button>
+      </form>
+    {% elif summaries|length == 1 %}
+      <p class="muted">Only one network has measurements. Record a second network to compare coverage.</p>
+    {% endif %}
+
+    {% if comparison and comparison.available and first and second %}
+      {% for note in comparison.notes %}<p class="notice">{{ note }}</p>{% endfor %}
+      <div class="stat-grid stat-grid--compact">
+        {{ stat_card("Network A", first.identity.label, first.identity.bssid or "BSSID unavailable") }}
+        {{ stat_card("Network B", second.identity.label, second.identity.bssid or "BSSID unavailable") }}
+        {{ stat_card("Shared locations", comparison.common_locations|length,
+                     "A only: " ~ comparison.first_only_locations ~ " · B only: " ~ comparison.second_only_locations) }}
+        {{ stat_card("Average difference",
+                     (comparison.average_difference_dbm ~ " dB") if comparison.average_difference_dbm is not none else "No shared locations",
+                     "A better at " ~ comparison.first_better_locations ~ " · B better at " ~ comparison.second_better_locations) }}
+      </div>
+      <div class="layout layout--two">
+        <div class="chart-wrap"><canvas data-network-chart aria-label="Network coverage comparison" role="img"></canvas></div>
+        {% if comparison.matched %}
+          <div class="chart-wrap"><canvas data-matched-chart aria-label="Signal at shared locations" role="img"></canvas></div>
+        {% else %}
+          <div class="empty-state empty-state--compact">
+            <h3 class="empty-state__title">No shared measurement locations</h3>
+            <p class="empty-state__message">Record both networks at the same grid cells or floor-plan points for a like-for-like comparison.</p>
+          </div>
+        {% endif %}
+      </div>
+      {% if comparison.matched %}
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Shared location</th><th>Network A</th><th>Network B</th><th>Difference (A &minus; B)</th></tr></thead>
+            <tbody>
+              {% for item in comparison.matched %}
+                <tr>
+                  <td>{{ item.label }}</td>
+                  <td class="nowrap">{{ item.first_dbm | dbm }}</td>
+                  <td class="nowrap">{{ item.second_dbm | dbm }}</td>
+                  <td class="nowrap">{{ '%+.1f'|format(item.difference_dbm) }} dB</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    {% elif comparison and not comparison.available %}
+      <p class="muted">{{ comparison.reason }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">Nearby Wi-Fi networks</h2>
+        <p class="muted">Reads the operating system's network list. ColdSpot does not probe devices, crack passwords or force a scan.</p>
+      </div>
+      <a class="card__link" href="{{ url_for('networks.networks_page', survey_id=survey.id, scan=1, first=first.identity.key if first else none, second=second.identity.key if second else none) }}">Scan nearby networks</a>
+    </header>
+    {% if not scan_requested %}
+      <p class="muted">Select &ldquo;Scan nearby networks&rdquo; to read the list exposed by this computer's operating system.</p>
+    {% elif scan_result and scan_result.error %}
+      <p class="notice notice--error">{{ scan_result.error }}</p>
+    {% elif nearby_rows %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>SSID</th>
+              <th>BSSID</th>
+              <th>Signal</th>
+              <th class="num">Channel</th>
+              <th class="num">Frequency</th>
+              <th>Security</th>
+              <th>Status</th>
+              <th class="actions">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in nearby_rows %}
+              <tr>
+                <td>{{ row.network.ssid or "Hidden network" }}</td>
+                <td class="nowrap">{{ row.network.bssid or "-" }}</td>
+                <td class="nowrap">
+                  {% if row.network.signal_dbm is not none %}{{ row.network.signal_dbm | dbm }}{% if row.network.signal_dbm_estimated %} <span class="source source--estimated">estimated</span>{% endif %}{% else %}-{% endif %}
+                </td>
+                <td class="num">{{ row.network.channel if row.network.channel is not none else "-" }}</td>
+                <td class="num">{{ (row.network.frequency_mhz ~ " MHz") if row.network.frequency_mhz is not none else "-" }}</td>
+                <td>{{ row.network.security or "-" }}</td>
+                <td>
+                  {% if row.is_current %}<span class="tag tag--success">connected</span>{% endif %}
+                  {% if row.recorded %}<span class="tag">{{ row.measurement_count }} reading{{ '' if row.measurement_count == 1 else 's' }}</span>{% endif %}
+                </td>
+                <td class="actions"><a class="btn btn--small btn--ghost" href="{{ row.record_url }}">Record for this network</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted table-note">Signal values marked estimated come from the OS signal percentage. Frequency is derived from the channel when the OS does not report it.</p>
+    {% else %}
+      <p class="muted">The operating system did not report any nearby networks.</p>
+    {% endif %}
+  </section>
+
+  {% if comparison and comparison.available %}
+    <script id="network-chart-data" type="application/json">{{ comparison.chart | tojson }}</script>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if surveys %}
+    <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/networks.js') }}"></script>
+  {% endif %}
+{% endblock %}

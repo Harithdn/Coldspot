@@ -86,6 +86,8 @@ class WifiInfo:
     signal_dbm: float | None = None
     signal_dbm_estimated: bool = True
     channel: int | None = None
+    frequency_mhz: int | None = None
+    security: str | None = None
     radio_type: str | None = None
     ip_address: str | None = None
     gateway: str | None = None
@@ -119,7 +121,7 @@ class WifiInfo:
                 "source": "estimated" if estimated else "measured",
             }
 
-        return [
+        rows = [
             row("ssid", "SSID", self.ssid),
             row("bssid", "BSSID", self.bssid),
             row(
@@ -135,11 +137,22 @@ class WifiInfo:
                 estimated=self.signal_dbm_estimated,
             ),
             row("channel", "Channel", self.channel),
-            row("radio_type", "Radio type", self.radio_type),
-            row("ip_address", "IP address", self.ip_address),
-            row("gateway", "Default gateway", self.gateway),
-            row("timestamp", "Read at", self.timestamp.strftime(TIMESTAMP_FORMAT)),
         ]
+        # Frequency and security are shown when the OS provides them.  They
+        # are omitted otherwise so the Phase 1 field list stays unchanged.
+        if self.frequency_mhz is not None:
+            rows.append(row("frequency", "Frequency", f"{self.frequency_mhz} MHz"))
+        if self.security:
+            rows.append(row("security", "Security", self.security))
+        rows.extend(
+            [
+                row("radio_type", "Radio type", self.radio_type),
+                row("ip_address", "IP address", self.ip_address),
+                row("gateway", "Default gateway", self.gateway),
+                row("timestamp", "Read at", self.timestamp.strftime(TIMESTAMP_FORMAT)),
+            ]
+        )
+        return rows
 
     def to_dict(self) -> dict[str, Any]:
         """Plain dictionary (handy for logging and tests)."""
@@ -158,11 +171,77 @@ class WifiInfo:
             "signal_dbm": self.signal_dbm,
             "signal_dbm_estimated": self.signal_dbm_estimated,
             "channel": self.channel,
+            "frequency_mhz": self.frequency_mhz,
+            "security": self.security,
             "radio_type": self.radio_type,
             "ip_address": self.ip_address,
             "gateway": self.gateway,
             "timestamp": self.timestamp.strftime(TIMESTAMP_FORMAT),
             "fields": self.display_fields(),
+        }
+
+
+@dataclass(frozen=True)
+class NearbyNetwork:
+    """One network reported by the operating system's Wi-Fi scan list.
+
+    ColdSpot only reads the list the OS already exposes; it never sends probe
+    requests itself and never handles passwords.
+    """
+
+    ssid: str | None = None
+    bssid: str | None = None
+    signal_percent: int | None = None
+    signal_dbm: float | None = None
+    signal_dbm_estimated: bool = True
+    channel: int | None = None
+    frequency_mhz: int | None = None
+    security: str | None = None
+    radio_type: str | None = None
+    source: str = ""
+
+    @property
+    def identity_key(self) -> str:
+        if self.bssid:
+            return f"bssid:{self.bssid.lower()}"
+        return f"ssid:{self.ssid or ''}"
+
+    @property
+    def label(self) -> str:
+        return self.ssid or "Hidden network"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ssid": self.ssid,
+            "bssid": self.bssid,
+            "signal_percent": self.signal_percent,
+            "signal_dbm": self.signal_dbm,
+            "signal_dbm_estimated": self.signal_dbm_estimated,
+            "channel": self.channel,
+            "frequency_mhz": self.frequency_mhz,
+            "security": self.security,
+            "radio_type": self.radio_type,
+            "source": self.source,
+            "identity_key": self.identity_key,
+            "label": self.label,
+        }
+
+
+@dataclass
+class NetworkScanResult:
+    """Result of reading the OS's nearby-network list (never raises)."""
+
+    networks: list[NearbyNetwork] = field(default_factory=list)
+    error: str | None = None
+    error_code: str | None = None
+    source: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "networks": [network.to_dict() for network in self.networks],
+            "error": self.error,
+            "error_code": self.error_code,
+            "source": self.source,
         }
 
 
@@ -315,6 +394,14 @@ class WifiScanner:
     def scan(self) -> WifiInfo:  # pragma: no cover - implemented by subclasses
         raise NotImplementedError
 
+    def scan_networks(self) -> NetworkScanResult:
+        """Read the OS's nearby-network list, when the platform supports it."""
+        return NetworkScanResult(
+            error="Reading nearby Wi-Fi networks is not supported on this system.",
+            error_code=ErrorCode.UNSUPPORTED_OS,
+            source=self.source,
+        )
+
 
 # ---------------------------------------------------------------------------
 # Windows: netsh wlan show interfaces + ipconfig
@@ -330,6 +417,7 @@ NETSH_LABELS = {
     "signal": "signal",
     "channel": "channel",
     "radio_type": "radio type",
+    "authentication": "authentication",
 }
 
 
@@ -359,6 +447,42 @@ def parse_netsh_interfaces(output: str) -> list[dict[str, str]]:
         elif current is not None and key:
             current[key] = value
     return interfaces
+
+
+def parse_netsh_networks(output: str) -> list[dict[str, str]]:
+    """Parse ``netsh wlan show networks mode=bssid``.
+
+    Each BSSID becomes one dictionary with its SSID, authentication, signal,
+    channel and radio type.  Windows may show several BSSIDs for one SSID.
+    """
+    networks: list[dict[str, str]] = []
+    current_ssid: str | None = None
+    current_auth: str | None = None
+    current: dict[str, str] | None = None
+
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        key = key.strip().lower()
+        value = value.strip()
+        if key.startswith("ssid"):
+            current_ssid = value or None
+            current_auth = None
+            current = None
+        elif key == "authentication":
+            current_auth = value or None
+        elif key.startswith("bssid"):
+            current = {
+                "ssid": current_ssid or "",
+                "authentication": current_auth or "",
+                "bssid": value,
+            }
+            networks.append(current)
+        elif current is not None and key in ("signal", "radio type", "channel"):
+            current[key] = value
+    return networks
 
 
 def select_connected_interface(interfaces: Iterable[dict[str, str]]) -> dict[str, str] | None:
@@ -466,6 +590,8 @@ class WindowsWifiScanner(WifiScanner):
         info.ssid = interface.get(NETSH_LABELS["ssid"]) or None
         info.bssid = normalize_bssid(interface.get(NETSH_LABELS["bssid"]))
         info.channel = parse_int(interface.get(NETSH_LABELS["channel"]))
+        info.frequency_mhz = channel_to_frequency(info.channel)
+        info.security = interface.get(NETSH_LABELS["authentication"]) or None
         info.radio_type = interface.get(NETSH_LABELS["radio_type"]) or None
         info.signal_percent = parse_signal_percent(interface.get(NETSH_LABELS["signal"]))
 
@@ -484,6 +610,45 @@ class WindowsWifiScanner(WifiScanner):
 
         info.ip_address, info.gateway = self._read_ip_config()
         return info
+
+    def scan_networks(self) -> NetworkScanResult:
+        """Read the cached list of visible networks from ``netsh``.
+
+        ``netsh wlan show networks`` does not start a new scan; it reports
+        what the Windows wireless service already knows about.
+        """
+        try:
+            output = run_command(
+                ["netsh", "wlan", "show", "networks", "mode=bssid"], self.timeout
+            )
+        except ScannerError as exc:
+            return NetworkScanResult(
+                error=exc.message, error_code=exc.code, source=self.source
+            )
+
+        networks: list[NearbyNetwork] = []
+        for entry in parse_netsh_networks(output):
+            signal_percent = parse_signal_percent(entry.get("signal"))
+            channel = parse_int(entry.get("channel"))
+            networks.append(
+                NearbyNetwork(
+                    ssid=entry.get("ssid") or None,
+                    bssid=normalize_bssid(entry.get("bssid")),
+                    signal_percent=signal_percent,
+                    signal_dbm=(
+                        percent_to_dbm(signal_percent)
+                        if signal_percent is not None
+                        else None
+                    ),
+                    signal_dbm_estimated=True,
+                    channel=channel,
+                    frequency_mhz=channel_to_frequency(channel),
+                    security=entry.get("authentication") or None,
+                    radio_type=entry.get("radio type") or None,
+                    source=self.source,
+                )
+            )
+        return NetworkScanResult(networks=networks, source=self.source)
 
     def _read_ip_config(self) -> tuple[str | None, str | None]:
         """``netsh`` does not show addresses, so ask ``ipconfig`` for them."""
@@ -521,22 +686,38 @@ def parse_nmcli_device_status(output: str) -> list[dict[str, str]]:
 
 
 def parse_nmcli_wifi_list(output: str) -> list[dict[str, str]]:
-    """Parse ``nmcli -t -f ACTIVE,SSID,BSSID,CHAN,SIGNAL device wifi list``."""
+    """Parse ``nmcli -t -f ACTIVE,SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY wifi list``.
+
+    With five columns (``ACTIVE,SSID,BSSID,CHAN,SIGNAL``) the signal is the
+    last field.  With the seven-column form the fields are
+    ``active, ssid, bssid, channel, frequency, signal, security``.
+    """
     networks = []
     for line in output.splitlines():
         if not line.strip():
             continue
         parts = _split_nmcli_row(line)
-        if len(parts) >= 5:
-            networks.append(
-                {
-                    "active": parts[0],
-                    "ssid": parts[1],
-                    "bssid": parts[2],
-                    "channel": parts[3],
-                    "signal": parts[4],
-                }
-            )
+        if len(parts) >= 7:
+            network = {
+                "active": parts[0],
+                "ssid": parts[1],
+                "bssid": parts[2],
+                "channel": parts[3],
+                "frequency": parts[4],
+                "signal": parts[5],
+                "security": parts[6],
+            }
+        elif len(parts) >= 5:
+            network = {
+                "active": parts[0],
+                "ssid": parts[1],
+                "bssid": parts[2],
+                "channel": parts[3],
+                "signal": parts[4],
+            }
+        else:
+            continue
+        networks.append(network)
     return networks
 
 
@@ -602,6 +783,44 @@ def channel_from_frequency(frequency_mhz: int | None) -> int | None:
     return None
 
 
+def channel_to_frequency(channel: int | None, band: str | None = None) -> int | None:
+    """Best-effort channel -> MHz conversion.
+
+    ``band`` may be ``"2.4"``, ``"5"`` or ``"6"`` when the operating system
+    tells us which band a channel belongs to.  Without it the common 2.4 GHz
+    and 5 GHz ranges are used; ambiguous 6 GHz channels are not guessed.
+    """
+    if not channel or channel < 1:
+        return None
+    band = (band or "").strip().lower()
+    if band.startswith("6"):
+        return 5950 + 5 * channel if channel <= 233 else None
+    if band.startswith("5"):
+        return 5000 + 5 * channel if channel <= 196 else None
+    if band.startswith("2"):
+        if channel <= 13:
+            return 2412 + 5 * (channel - 1)
+        return 2484 if channel == 14 else None
+    if channel == 14:
+        return 2484
+    if 1 <= channel <= 13:
+        return 2412 + 5 * (channel - 1)
+    if 36 <= channel <= 196:
+        return 5000 + 5 * channel
+    return None
+
+
+def parse_frequency_mhz(raw: Any) -> int | None:
+    """Read ``"5180 MHz"`` or ``"5180"`` as an integer frequency."""
+    if raw is None:
+        return None
+    match = re.search(r"(\d{4,5})", str(raw))
+    if not match:
+        return None
+    value = int(match.group(1))
+    return value if 2400 <= value <= 7200 else None
+
+
 class LinuxWifiScanner(WifiScanner):
     """Reads the current connection with NetworkManager's ``nmcli``."""
 
@@ -648,7 +867,11 @@ class LinuxWifiScanner(WifiScanner):
 
         try:
             listing = run_command(
-                ["nmcli", "-t", "-f", "ACTIVE,SSID,BSSID,CHAN,SIGNAL", "device", "wifi", "list"],
+                [
+                    "nmcli", "-t", "-f",
+                    "ACTIVE,SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY",
+                    "device", "wifi", "list", "--rescan", "no",
+                ],
                 self.timeout,
                 env=_NMCLI_ENV,
             )
@@ -664,7 +887,11 @@ class LinuxWifiScanner(WifiScanner):
             info.ssid = active["ssid"] or None
             info.bssid = normalize_bssid(active["bssid"])
             info.channel = parse_int(active["channel"])
+            info.frequency_mhz = parse_frequency_mhz(active.get("frequency"))
+            info.security = active.get("security") or None
             info.signal_percent = parse_signal_percent(active["signal"])
+            if info.frequency_mhz is None:
+                info.frequency_mhz = channel_to_frequency(info.channel)
 
         self._add_iw_details(info, device_name)
 
@@ -728,6 +955,47 @@ class LinuxWifiScanner(WifiScanner):
             logger.info("Could not read the default gateway: %s", exc.message)
         return ip_address, gateway
 
+    def scan_networks(self) -> NetworkScanResult:
+        """Read NetworkManager's cached Wi-Fi list without forcing a rescan."""
+        try:
+            output = run_command(
+                [
+                    "nmcli", "-t", "-f",
+                    "ACTIVE,SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY",
+                    "device", "wifi", "list", "--rescan", "no",
+                ],
+                self.timeout,
+                env=_NMCLI_ENV,
+            )
+        except ScannerError as exc:
+            return NetworkScanResult(
+                error=exc.message, error_code=exc.code, source=self.source
+            )
+
+        networks: list[NearbyNetwork] = []
+        for entry in parse_nmcli_wifi_list(output):
+            signal_percent = parse_signal_percent(entry.get("signal"))
+            channel = parse_int(entry.get("channel"))
+            frequency = parse_frequency_mhz(entry.get("frequency"))
+            networks.append(
+                NearbyNetwork(
+                    ssid=entry.get("ssid") or None,
+                    bssid=normalize_bssid(entry.get("bssid")),
+                    signal_percent=signal_percent,
+                    signal_dbm=(
+                        percent_to_dbm(signal_percent)
+                        if signal_percent is not None
+                        else None
+                    ),
+                    signal_dbm_estimated=True,
+                    channel=channel,
+                    frequency_mhz=frequency or channel_to_frequency(channel),
+                    security=entry.get("security") or None,
+                    source=self.source,
+                )
+            )
+        return NetworkScanResult(networks=networks, source=self.source)
+
 
 # ---------------------------------------------------------------------------
 # macOS: airport -I (best effort)
@@ -748,6 +1016,37 @@ def parse_airport(output: str) -> dict[str, str]:
         key, _, value = raw_line.partition(":")
         result[key.strip().lower()] = value.strip()
     return result
+
+
+_AIRPORT_SCAN_RE = re.compile(
+    r"^(.*?)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s+(-?\d+)\s+(\S+)\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def parse_airport_scan(output: str) -> list[dict[str, str]]:
+    """Best-effort parser for ``airport -s`` scan output."""
+    networks: list[dict[str, str]] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line or line.upper().startswith("SSID "):
+            continue
+        match = _AIRPORT_SCAN_RE.match(line)
+        if not match:
+            continue
+        ssid, bssid, rssi, channel, rest = match.groups()
+        parts = rest.split()
+        security = " ".join(parts[2:]) if len(parts) > 2 else (parts[0] if parts else "")
+        networks.append(
+            {
+                "ssid": ssid.strip(),
+                "bssid": bssid,
+                "rssi": rssi,
+                "channel": channel.split(",")[0],
+                "security": security,
+            }
+        )
+    return networks
 
 
 def parse_route_default(output: str) -> tuple[str | None, str | None]:
@@ -778,6 +1077,44 @@ class MacWifiScanner(WifiScanner):
                 raise
             return run_command(["airport", "-I"], self.timeout)
 
+    def _airport_scan_output(self) -> str:
+        try:
+            return run_command([AIRPORT_PATH, "-s"], self.timeout)
+        except ScannerError as exc:
+            if exc.code != ErrorCode.TOOL_MISSING:
+                raise
+            return run_command(["airport", "-s"], self.timeout)
+
+    def scan_networks(self) -> NetworkScanResult:
+        """Read the macOS airport scan list (best effort)."""
+        try:
+            output = self._airport_scan_output()
+        except ScannerError as exc:
+            return NetworkScanResult(
+                error=exc.message, error_code=exc.code, source=self.source
+            )
+
+        networks: list[NearbyNetwork] = []
+        for entry in parse_airport_scan(output):
+            channel = parse_int(entry.get("channel"))
+            measured_dbm = parse_dbm_value(entry.get("rssi"))
+            networks.append(
+                NearbyNetwork(
+                    ssid=entry.get("ssid") or None,
+                    bssid=normalize_bssid(entry.get("bssid")),
+                    signal_percent=(
+                        dbm_to_percent(measured_dbm) if measured_dbm is not None else None
+                    ),
+                    signal_dbm=measured_dbm,
+                    signal_dbm_estimated=False,
+                    channel=channel,
+                    frequency_mhz=channel_to_frequency(channel),
+                    security=entry.get("security") or None,
+                    source=self.source,
+                )
+            )
+        return NetworkScanResult(networks=networks, source=self.source)
+
     def scan(self) -> WifiInfo:
         info = self._new_info()
         try:
@@ -805,6 +1142,8 @@ class MacWifiScanner(WifiScanner):
         info.ssid = details.get("ssid") or None
         info.bssid = normalize_bssid(details.get("bssid"))
         info.channel = parse_int(details.get("channel", "").split(",")[0])
+        info.frequency_mhz = channel_to_frequency(info.channel)
+        info.security = details.get("privacy") or None
         info.signal_dbm = parse_dbm_value(details.get("agrctlrssi"))
         info.signal_dbm_estimated = False
         if info.signal_dbm is not None:
@@ -890,4 +1229,16 @@ def get_wifi_info(timeout: float = DEFAULT_TIMEOUT) -> WifiInfo:
                 ErrorCode.UNEXPECTED,
                 f"An unexpected error occurred while reading Wi-Fi information: {exc}",
             )
+        )
+
+
+def get_nearby_networks(timeout: float = DEFAULT_TIMEOUT) -> NetworkScanResult:
+    """Read the OS's nearby-network list.  This function never raises."""
+    try:
+        return get_wifi_scanner(timeout).scan_networks()
+    except Exception as exc:  # last line of defence: the app must not crash
+        logger.exception("Unexpected error while listing nearby Wi-Fi networks")
+        return NetworkScanResult(
+            error=f"An unexpected error occurred while listing Wi-Fi networks: {exc}",
+            error_code=ErrorCode.UNEXPECTED,
         )

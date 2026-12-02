@@ -1,4 +1,4 @@
-"""ColdSpot - Wi-Fi coverage and dead-zone mapping (Phase 1 MVP).
+"""ColdSpot - Wi-Fi coverage and dead-zone mapping (Phase 2).
 
 Start the application with::
 
@@ -19,11 +19,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from config.config import Config
 from models.database import db
+from routes.analytics import analytics_bp
 from routes.dashboard import dashboard_bp
 from routes.heatmap import heatmap_bp
+from routes.history import history_bp
 from routes.measurement import measurement_bp
+from routes.networks import networks_bp
+from routes.reports import reports_bp
+from routes.settings import settings_bp
 from routes.survey import survey_bp
 from services.csrf import get_csrf_token, protect_against_csrf
+from services.migrations import ensure_schema
+from services.settings_store import load_settings
 from services.signal_analyzer import CATEGORY_INFO, CATEGORY_ORDER
 
 
@@ -120,7 +127,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     _ensure_database_directory(app)
     db.init_app(app)
 
-    # Create the SQLite database and tables on first start.
+    # Create the SQLite database and tables on first start, then apply the
+    # additive Phase 2 migrations so Phase 1 databases keep their data.
     with app.app_context():
         try:
             db.create_all()
@@ -129,11 +137,27 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "The database could not be prepared at "
                 f"{app.config['SQLALCHEMY_DATABASE_URI']}: {exc}"
             ) from exc
+    try:
+        ensure_schema(app)
+        load_settings(app)
+    except SQLAlchemyError as exc:
+        raise RuntimeError(
+            f"The database schema could not be upgraded: {exc}"
+        ) from exc
+
+    upload_folder = Path(app.config["UPLOAD_FOLDER"])
+    if not upload_folder.exists():
+        upload_folder.mkdir(parents=True, exist_ok=True)
 
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(survey_bp)
     app.register_blueprint(measurement_bp)
     app.register_blueprint(heatmap_bp)
+    app.register_blueprint(history_bp)
+    app.register_blueprint(networks_bp)
+    app.register_blueprint(analytics_bp)
+    app.register_blueprint(reports_bp)
+    app.register_blueprint(settings_bp)
 
     @app.before_request
     def _check_csrf_token() -> None:

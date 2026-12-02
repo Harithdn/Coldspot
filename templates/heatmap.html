@@ -1,13 +1,19 @@
 {% extends "base.html" %}
 {% from "macros.html" import signal_badge, signal_legend, stat_card, empty_state, cell_list %}
 
-{% block title %}Coverage heatmap &middot; ColdSpot{% endblock %}
+{% block title %}Coverage map &middot; ColdSpot{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-header__title">Coverage heatmap</h1>
-    <p class="page-header__sub">Average signal strength per grid cell. Select a cell to inspect its measurements.</p>
+    <h1 class="page-header__title">Coverage map</h1>
+    <p class="page-header__sub">
+      {% if survey and survey.mapping_mode == 'floorplan' %}
+        Floor-plan heatmap. Click the plan to create a measurement point, or select an existing point to inspect it.
+      {% else %}
+        Average signal strength per grid cell. Select a cell to inspect its measurements.
+      {% endif %}
+    </p>
   </div>
 </div>
 
@@ -22,131 +28,277 @@
     <select id="survey_id" name="survey_id" data-auto-submit>
       {% for item in surveys %}
         <option value="{{ item.id }}" {% if item.id == survey.id %}selected{% endif %}>
-          {{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }} ({{ item.grid_width }} &times; {{ item.grid_height }})
+          {{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }}
+          ({{ item.grid_width }} &times; {{ item.grid_height }}{% if item.mapping_mode == 'floorplan' %}, floor plan{% endif %})
         </option>
       {% endfor %}
     </select>
     <button type="submit" class="btn btn--ghost">Show</button>
-    <a class="btn btn--primary" href="{{ url_for('measurement.measure_page', survey_id=survey.id) }}">Record measurement</a>
+    <a class="btn btn--ghost" href="{{ url_for('survey.edit_survey', survey_id=survey.id) }}">Edit / floor plan</a>
+    {% if survey.mapping_mode == 'floorplan' and survey.has_floorplan %}
+      <a class="btn btn--primary" href="#floorplan-record">Record at a point</a>
+    {% else %}
+      <a class="btn btn--primary" href="{{ url_for('measurement.measure_page', survey_id=survey.id) }}">Record measurement</a>
+    {% endif %}
   </form>
 
-  <section class="stat-grid stat-grid--compact" aria-label="Coverage summary">
-    {{ stat_card("Grid", survey.grid_width ~ " × " ~ survey.grid_height, survey.building ~ " · " ~ survey.floor_label) }}
-    {{ stat_card("Measured cells", analysis.measured_cell_count ~ " / " ~ analysis.total_cells,
-                 analysis.empty_cell_count ~ " cell" ~ ("" if analysis.empty_cell_count == 1 else "s") ~ " without measurements") }}
-    {{ stat_card("Weak cells", analysis.weak_cell_count, "signal in the weak band") }}
-    {{ stat_card("Dead-zone cells", analysis.dead_cell_count, "signal below the dead-zone threshold") }}
-    {{ stat_card("Dead zones", analysis.dead_zone_count,
-                 analysis.isolated_dead_zone_count ~ " isolated single cell" ~ ("" if analysis.isolated_dead_zone_count == 1 else "s")) }}
+  <section class="card score-card" aria-label="ColdSpot Coverage Score">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">ColdSpot Coverage Score</h2>
+        <p class="muted">Application-defined metric calculated from this survey's measurements.</p>
+      </div>
+      {% if score.available %}
+        <div class="score-badge {{ score.badge_class }}">
+          <span class="score-badge__value">{{ '%.1f'|format(score.score) }}</span>
+          <span class="score-badge__max">/ 100</span>
+          <span class="score-badge__label">{{ score.category_label }}{% if score.preliminary %} (preliminary){% endif %}</span>
+        </div>
+      {% else %}
+        <div class="score-badge score-badge--unavailable">
+          <span class="score-badge__value">N/A</span>
+          <span class="score-badge__label">Score unavailable</span>
+        </div>
+      {% endif %}
+    </header>
+    {% if score.reason %}<p class="muted">{{ score.reason }}</p>{% endif %}
+    <div class="stat-grid stat-grid--compact">
+      {{ stat_card("Acceptable signal", '%.1f'|format(score.acceptable_percent) ~ "%", "measured locations at Fair or better") }}
+      {{ stat_card("Weak-signal area", '%.1f'|format(score.weak_percent) ~ "%", "measured locations in the Weak band") }}
+      {{ stat_card("Dead-zone area", '%.1f'|format(score.dead_percent) ~ "%", "measured locations below the dead-zone threshold") }}
+      {{ stat_card("Average signal", score.average_dbm | dbm if score.average_dbm is not none else "No data",
+                   score.measurement_count ~ " readings at " ~ score.location_count ~ " locations") }}
+    </div>
+    <details class="score-explanation">
+      <summary>How the ColdSpot Coverage Score is calculated</summary>
+      <ul>
+        <li>Only measured locations are used; empty grid cells are not counted as strong coverage.</li>
+        <li>Signal quality, acceptable coverage and weak-signal concentration are normalized to 0&ndash;1 and combined with configurable weights.</li>
+        <li>A dead-zone penalty reduces the weighted result. The final score is clamped to 0&ndash;100.</li>
+        <li>Weights and minimum sample sizes can be changed on the <a href="{{ url_for('settings.settings_page') }}">Settings</a> page.</li>
+      </ul>
+      <p class="muted">This is not an industry-standard Wi-Fi score.</p>
+    </details>
   </section>
 
-  <div class="layout layout--heatmap">
-    <section class="card">
-      <header class="card__header">
-        <div>
-          <h2 class="card__title">{{ survey.name }}</h2>
-          <p class="muted">{{ survey.building }} &middot; {{ survey.floor_label }}</p>
-        </div>
-      </header>
+  {% if survey.mapping_mode == 'floorplan' %}
+    {% if not floorplan_available %}
+      {{ empty_state("No floor plan uploaded",
+                     "Upload a PNG, JPG or JPEG floor plan to place measurement points and the router marker.",
+                     url_for('survey.edit_survey', survey_id=survey.id),
+                     "Upload a floor plan") }}
+    {% else %}
+      <section class="card toolbar floorplan-controls" aria-label="Floor-plan controls">
+        <label class="check-control"><input type="checkbox" data-toggle-heat checked> Heatmap overlay</label>
+        <label class="check-control"><input type="checkbox" data-toggle-points checked> Measurement points</label>
+        <label class="range-control" for="floorplan-threshold">
+          Highlight below <span data-threshold-value>-70</span> dBm
+          <input type="range" id="floorplan-threshold" min="-95" max="-45" step="1" value="-70" data-threshold-slider>
+        </label>
+        <button type="button" class="btn btn--ghost btn--small" data-router-mode>Place / move router</button>
+        <button type="button" class="btn btn--ghost btn--small" data-router-clear>Remove router</button>
+      </section>
 
-      <div class="heatmap"
-           data-heatmap
-           data-heatmap-url="{{ heatmap_url }}"
-           data-measure-url="{{ url_for('measurement.measure_page') }}"
-           {% if initial_cell %}data-initial-cell="{{ initial_cell }}"{% endif %}>
-        <p class="heatmap__status" data-heatmap-status>Loading heatmap&hellip;</p>
-        <svg class="heatmap__svg" data-heatmap-svg role="group"
-             aria-label="Signal strength grid for {{ survey.name }}" hidden></svg>
+      <div class="layout layout--heatmap">
+        <section class="card">
+          <header class="card__header">
+            <div>
+              <h2 class="card__title">{{ survey.name }}</h2>
+              <p class="muted">
+                {{ survey.building }} &middot; {{ survey.floor_label }}
+                {% if survey.floorplan_width_m and survey.floorplan_height_m %}
+                  &middot; {{ '%g'|format(survey.floorplan_width_m) }} m &times; {{ '%g'|format(survey.floorplan_height_m) }} m
+                {% endif %}
+              </p>
+            </div>
+          </header>
+
+          <div class="floorplan"
+               data-floorplan
+               data-floorplan-url="{{ floorplan_data_url }}"
+               data-image-url="{{ floorplan_url }}"
+               data-router-url="{{ url_for('survey.set_router', survey_id=survey.id) }}"
+               data-measure-url="{{ url_for('measurement.record_floorplan_measurement') }}"
+               data-survey-id="{{ survey.id }}"
+               data-csrf-token="{{ csrf_token() }}"
+               {% if initial_point %}data-initial-point="{{ initial_point }}"{% endif %}
+               {% if target_ssid %}data-target-ssid="{{ target_ssid }}"{% endif %}
+               {% if target_bssid %}data-target-bssid="{{ target_bssid }}"{% endif %}>
+            <p class="heatmap__status" data-floorplan-status>Loading floor plan&hellip;</p>
+            <img class="floorplan__image" data-floorplan-image src="{{ floorplan_url }}" alt="Floor plan for {{ survey.name }}" hidden>
+            <canvas class="floorplan__canvas" data-floorplan-canvas hidden></canvas>
+            <svg class="floorplan__svg" data-floorplan-svg role="group" aria-label="Floor-plan measurements for {{ survey.name }}" hidden></svg>
+          </div>
+          <p class="muted heatmap__hint">
+            Click an empty spot to choose a new measurement point. Click an existing point to inspect it.
+            The heat overlay between points is estimated (IDW); only the points are actual measurements.
+            Use the router button, then click the plan, to place the access-point marker.
+          </p>
+          {{ signal_legend(legend_items) }}
+        </section>
+
+        <aside class="card heatmap-details" data-floorplan-details aria-live="polite">
+          <h2 class="card__title">Measurement point</h2>
+          <p class="muted">Select a point on the floor plan, or click an empty spot to record there.</p>
+        </aside>
       </div>
-      <p class="muted heatmap__hint">
-        Columns are X and rows are Y. Click a cell, or use Tab and Enter, to see its measurements.
-      </p>
 
-      {{ signal_legend(legend_items) }}
+      <section class="card" id="floorplan-record">
+        <header class="card__header">
+          <h2 class="card__title">Record at floor-plan coordinates</h2>
+        </header>
+        <form method="post" action="{{ url_for('measurement.record_floorplan_measurement') }}" class="form form--inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="survey_id" value="{{ survey.id }}">
+          {% if target_ssid %}<input type="hidden" name="target_ssid" value="{{ target_ssid }}">{% endif %}
+          {% if target_bssid %}<input type="hidden" name="target_bssid" value="{{ target_bssid }}">{% endif %}
+          <div class="form-row">
+            <div class="form-field">
+              <label for="norm_x">Normalized X (0&ndash;1)</label>
+              <input type="number" id="norm_x" name="norm_x" min="0" max="1" step="0.0001" required placeholder="0.4200">
+            </div>
+            <div class="form-field">
+              <label for="norm_y">Normalized Y (0&ndash;1)</label>
+              <input type="number" id="norm_y" name="norm_y" min="0" max="1" step="0.0001" required placeholder="0.6100">
+            </div>
+          </div>
+          <button type="submit" class="btn btn--primary">Record live measurement here</button>
+          <p class="field-hint">The reading is taken from this computer when you press the button. Coordinates are normalized so they survive image resizing.</p>
+        </form>
+      </section>
+    {% endif %}
+  {% else %}
+    <section class="card toolbar" aria-label="Heatmap controls">
+      <label class="check-control"><input type="checkbox" data-toggle-values checked> Signal values</label>
+      <label class="range-control" for="grid-threshold">
+        Highlight below <span data-threshold-value>-70</span> dBm
+        <input type="range" id="grid-threshold" min="-95" max="-45" step="1" value="-70" data-grid-threshold>
+      </label>
+      <span class="muted">Threshold highlighting is a viewing aid; classification uses Settings.</span>
     </section>
 
-    <aside class="card heatmap-details" data-cell-details aria-live="polite">
-      <h2 class="card__title">Cell details</h2>
-      <p class="muted">Select a cell in the grid to see its measurements.</p>
-    </aside>
-  </div>
+    <section class="stat-grid stat-grid--compact" aria-label="Coverage summary">
+      {{ stat_card("Grid", survey.grid_width ~ " × " ~ survey.grid_height, survey.building ~ " · " ~ survey.floor_label) }}
+      {{ stat_card("Measured cells", analysis.measured_cell_count ~ " / " ~ analysis.total_cells,
+                   analysis.empty_cell_count ~ " cell" ~ ("" if analysis.empty_cell_count == 1 else "s") ~ " without measurements") }}
+      {{ stat_card("Weak cells", analysis.weak_cell_count, "signal in the weak band") }}
+      {{ stat_card("Dead-zone cells", analysis.dead_cell_count, "signal below the dead-zone threshold") }}
+      {{ stat_card("Dead zones", analysis.dead_zone_count,
+                   analysis.isolated_dead_zone_count ~ " isolated single cell" ~ ("" if analysis.isolated_dead_zone_count == 1 else "s")) }}
+    </section>
 
-  <div class="layout layout--two">
-    <section class="card">
-      <header class="card__header">
-        <h2 class="card__title">Dead zones</h2>
-      </header>
-      {% if analysis.dead_zones %}
-        <div class="table-wrap">
-          <table class="table table--interactive">
-            <thead>
-              <tr>
-                <th>Zone</th>
-                <th class="num">Cells</th>
-                <th>Average signal</th>
-                <th>Coordinates (x, y)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for zone in analysis.dead_zones %}
-                <tr data-highlight-cells="{% for x, y in zone.cells %}{{ x }},{{ y }}{% if not loop.last %};{% endif %}{% endfor %}"
-                    tabindex="0" role="button"
-                    aria-label="Highlight dead zone {{ zone.zone_id }} ({{ zone.size }} cell{{ '' if zone.size == 1 else 's' }})">
-                  <td class="nowrap">
-                    #{{ zone.zone_id }}
-                    {% if zone.isolated %}<span class="tag">isolated cell</span>{% endif %}
-                  </td>
-                  <td class="num">{{ zone.size }}</td>
-                  <td class="nowrap">{{ zone.avg_dbm | dbm }} {{ signal_badge(category_info['dead_zone']) }}</td>
-                  <td class="coords">{{ cell_list(zone.cells) }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+    <div class="layout layout--heatmap">
+      <section class="card">
+        <header class="card__header">
+          <div>
+            <h2 class="card__title">{{ survey.name }}</h2>
+            <p class="muted">{{ survey.building }} &middot; {{ survey.floor_label }}</p>
+          </div>
+        </header>
+
+        <div class="heatmap"
+             data-heatmap
+             data-heatmap-url="{{ heatmap_url }}"
+             data-measure-url="{{ url_for('measurement.measure_page') }}"
+             {% if initial_cell %}data-initial-cell="{{ initial_cell }}"{% endif %}>
+          <p class="heatmap__status" data-heatmap-status>Loading heatmap&hellip;</p>
+          <svg class="heatmap__svg" data-heatmap-svg role="group"
+               aria-label="Signal strength grid for {{ survey.name }}" hidden></svg>
         </div>
-        <p class="muted table-note">
-          Dead-zone cells that share an edge are grouped into one zone. Select a row to highlight it on the grid.
+        <p class="muted heatmap__hint">
+          Columns are X and rows are Y. Click a cell, or use Tab and Enter, to see its measurements.
         </p>
-      {% else %}
-        <p class="muted">No dead zones detected in this survey.</p>
-      {% endif %}
-    </section>
 
-    <section class="card">
-      <header class="card__header">
-        <h2 class="card__title">Weak cells</h2>
-      </header>
-      {% if analysis.weak_cells %}
-        <div class="table-wrap">
-          <table class="table table--interactive">
-            <thead>
-              <tr>
-                <th>Cell (x, y)</th>
-                <th>Average signal</th>
-                <th class="num">Readings</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for cell in analysis.weak_cells %}
-                <tr data-highlight-cells="{{ cell.x }},{{ cell.y }}" tabindex="0" role="button"
-                    aria-label="Highlight weak cell ({{ cell.x }}, {{ cell.y }})">
-                  <td class="nowrap">({{ cell.x }}, {{ cell.y }})</td>
-                  <td class="nowrap">{{ cell.avg_dbm | dbm }} {{ signal_badge(category_info['weak']) }}</td>
-                  <td class="num">{{ cell.count }}</td>
+        {{ signal_legend(legend_items) }}
+      </section>
+
+      <aside class="card heatmap-details" data-cell-details aria-live="polite">
+        <h2 class="card__title">Cell details</h2>
+        <p class="muted">Select a cell in the grid to see its measurements.</p>
+      </aside>
+    </div>
+
+    <div class="layout layout--two">
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Dead zones</h2>
+        </header>
+        {% if analysis.dead_zones %}
+          <div class="table-wrap">
+            <table class="table table--interactive">
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th class="num">Cells</th>
+                  <th>Average signal</th>
+                  <th>Coordinates (x, y)</th>
                 </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <p class="muted table-note">Weak cells are reported individually and are not part of a dead zone.</p>
-      {% else %}
-        <p class="muted">No weak cells detected in this survey.</p>
-      {% endif %}
-    </section>
-  </div>
+              </thead>
+              <tbody>
+                {% for zone in analysis.dead_zones %}
+                  <tr data-highlight-cells="{% for x, y in zone.cells %}{{ x }},{{ y }}{% if not loop.last %};{% endif %}{% endfor %}"
+                      tabindex="0" role="button"
+                      aria-label="Highlight dead zone {{ zone.zone_id }} ({{ zone.size }} cell{{ '' if zone.size == 1 else 's' }})">
+                    <td class="nowrap">
+                      #{{ zone.zone_id }}
+                      {% if zone.isolated %}<span class="tag">isolated cell</span>{% endif %}
+                    </td>
+                    <td class="num">{{ zone.size }}</td>
+                    <td class="nowrap">{{ zone.avg_dbm | dbm }} {{ signal_badge(category_info['dead_zone']) }}</td>
+                    <td class="coords">{{ cell_list(zone.cells) }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="muted table-note">
+            Dead-zone cells that share an edge are grouped into one zone. Select a row to highlight it on the grid.
+          </p>
+        {% else %}
+          <p class="muted">No dead zones detected in this survey.</p>
+        {% endif %}
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Weak cells</h2>
+        </header>
+        {% if analysis.weak_cells %}
+          <div class="table-wrap">
+            <table class="table table--interactive">
+              <thead>
+                <tr>
+                  <th>Cell (x, y)</th>
+                  <th>Average signal</th>
+                  <th class="num">Readings</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for cell in analysis.weak_cells %}
+                  <tr data-highlight-cells="{{ cell.x }},{{ cell.y }}" tabindex="0" role="button"
+                      aria-label="Highlight weak cell ({{ cell.x }}, {{ cell.y }})">
+                    <td class="nowrap">({{ cell.x }}, {{ cell.y }})</td>
+                    <td class="nowrap">{{ cell.avg_dbm | dbm }} {{ signal_badge(category_info['weak']) }}</td>
+                    <td class="num">{{ cell.count }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="muted table-note">Weak cells are reported individually and are not part of a dead zone.</p>
+        {% else %}
+          <p class="muted">No weak cells detected in this survey.</p>
+        {% endif %}
+      </section>
+    </div>
+  {% endif %}
 {% endif %}
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/heatmap.js') }}"></script>
+  {% if survey and survey.mapping_mode == 'floorplan' and floorplan_available %}
+    <script src="{{ url_for('static', filename='js/floorplan.js') }}"></script>
+  {% elif survey %}
+    <script src="{{ url_for('static', filename='js/heatmap.js') }}"></script>
+  {% endif %}
 {% endblock %}

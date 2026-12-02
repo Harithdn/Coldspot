@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import empty_state %}
+
+{% block title %}Reports &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Survey reports</h1>
+    <p class="page-header__sub">Generate a formatted PDF report or export the survey's measurement data as CSV or JSON.</p>
+  </div>
+</div>
+
+{% if surveys %}
+  <section class="card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Survey</th>
+            <th>Building</th>
+            <th>Floor</th>
+            <th>Mapping</th>
+            <th class="num">Measurements</th>
+            <th>Created</th>
+            <th class="actions">Report</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for survey in surveys %}
+            <tr>
+              <td><strong>{{ survey.name }}</strong></td>
+              <td>{{ survey.building }}</td>
+              <td>{{ survey.floor_label }}</td>
+              <td>{% if survey.mapping_mode == 'floorplan' %}Floor plan{% else %}Grid{% endif %}</td>
+              <td class="num">{{ survey.measurements|length }}</td>
+              <td class="nowrap">{{ survey.created_at | datetime('%Y-%m-%d %H:%M') }}</td>
+              <td class="actions nowrap">
+                <a class="btn btn--small btn--ghost" href="{{ url_for('reports.report_preview', survey_id=survey.id) }}">Preview</a>
+                <a class="btn btn--small btn--ghost" href="{{ url_for('reports.export_pdf', survey_id=survey.id) }}">PDF</a>
+                <a class="btn btn--small btn--ghost" href="{{ url_for('reports.export_csv', survey_id=survey.id) }}">CSV</a>
+                <a class="btn btn--small btn--ghost" href="{{ url_for('reports.export_json', survey_id=survey.id) }}">JSON</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <p class="muted">PDF reports include the coverage summary, heatmap, weak areas, historical statistics and measurement-based recommendations. CSV and JSON contain every stored measurement.</p>
+{% else %}
+  {{ empty_state("No surveys yet",
+                 "Create a survey and record measurements before generating a report.",
+                 url_for('survey.create_survey'),
+                 "Create a survey") }}
+{% endif %}
+{% endblock %}

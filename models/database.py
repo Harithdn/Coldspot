@@ -29,8 +29,31 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) 
         cursor.close()
 
 
+#: Mapping modes a survey can use.  Grid mode is the Phase 1 behaviour.
+MAPPING_MODES = ("grid", "floorplan")
+DEFAULT_MAPPING_MODE = "grid"
+
+
+def _validate_unit_coordinate(key: str, value: Any) -> float | None:
+    """Accept ``None`` or a finite number in the inclusive range 0..1."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{key} must be a number between 0 and 1.")
+    value = float(value)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"{key} must be between 0 and 1.")
+    return value
+
+
 class Survey(db.Model):
-    """One indoor area that is being mapped, for example "Computer Lab"."""
+    """One indoor area that is being mapped, for example "Computer Lab".
+
+    A survey can use the original grid mapping or an uploaded floor plan.
+    Both modes share the same ``grid_width``/``grid_height`` reference grid so
+    Phase 1 measurements and analytics keep working when a floor plan is
+    added later.
+    """
 
     __tablename__ = "surveys"
     __table_args__ = (
@@ -47,6 +70,17 @@ class Survey(db.Model):
     grid_height = db.Column(db.Integer, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
 
+    # -- Phase 2: floor-plan mapping -------------------------------------
+    mapping_mode = db.Column(
+        db.String(20), nullable=False, default=DEFAULT_MAPPING_MODE
+    )
+    floorplan_image = db.Column(db.String(255), nullable=True)
+    floorplan_original_name = db.Column(db.String(255), nullable=True)
+    floorplan_width_m = db.Column(db.Float, nullable=True)
+    floorplan_height_m = db.Column(db.Float, nullable=True)
+    router_x = db.Column(db.Float, nullable=True)
+    router_y = db.Column(db.Float, nullable=True)
+
     # Deleting a survey deletes its measurements as well.
     measurements = db.relationship(
         "Measurement",
@@ -62,9 +96,39 @@ class Survey(db.Model):
             raise ValueError(f"{key} must be a positive whole number.")
         return value
 
+    @validates("mapping_mode")
+    def _validate_mapping_mode(self, _key: str, value: Any) -> str:
+        value = str(value or DEFAULT_MAPPING_MODE)
+        if value not in MAPPING_MODES:
+            raise ValueError("Mapping mode must be 'grid' or 'floorplan'.")
+        return value
+
+    @validates("floorplan_width_m", "floorplan_height_m")
+    def _validate_dimension(self, key: str, value: Any) -> float | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{key} must be a number.")
+        value = float(value)
+        if not 0.1 <= value <= 10_000:
+            raise ValueError(f"{key} must be between 0.1 and 10000 metres.")
+        return value
+
+    @validates("router_x", "router_y")
+    def _validate_router(self, key: str, value: Any) -> float | None:
+        return _validate_unit_coordinate(key, value)
+
     @property
     def total_cells(self) -> int:
         return self.grid_width * self.grid_height
+
+    @property
+    def has_floorplan(self) -> bool:
+        return bool(self.floorplan_image)
+
+    @property
+    def has_router(self) -> bool:
+        return self.router_x is not None and self.router_y is not None
 
     @property
     def floor_label(self) -> str:
@@ -83,6 +147,14 @@ class Survey(db.Model):
             "grid_width": self.grid_width,
             "grid_height": self.grid_height,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            "mapping_mode": self.mapping_mode,
+            "floorplan_image": self.floorplan_image,
+            "floorplan_original_name": self.floorplan_original_name,
+            "floorplan_width_m": self.floorplan_width_m,
+            "floorplan_height_m": self.floorplan_height_m,
+            "router_x": self.router_x,
+            "router_y": self.router_y,
+            "has_floorplan": self.has_floorplan,
         }
 
     def __repr__(self) -> str:
@@ -96,6 +168,9 @@ class Measurement(db.Model):
     __table_args__ = (
         db.CheckConstraint("x >= 1 AND y >= 1", name="ck_measurements_coords_positive"),
         db.Index("ix_measurements_survey_cell", "survey_id", "x", "y"),
+        db.Index("ix_measurements_survey_timestamp", "survey_id", "timestamp"),
+        db.Index("ix_measurements_survey_network", "survey_id", "ssid", "bssid"),
+        db.Index("ix_measurements_survey_position", "survey_id", "norm_x", "norm_y"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -118,6 +193,15 @@ class Measurement(db.Model):
     gateway = db.Column(db.String(45), nullable=True)
     timestamp = db.Column(db.DateTime, nullable=False, default=datetime.now)
 
+    # -- Phase 2 ----------------------------------------------------------
+    # Position on an uploaded floor plan, normalized to 0..1 so it remains
+    # valid when the image is resized.  ``x``/``y`` always contain the
+    # corresponding reference-grid cell (see services/floorplan.py).
+    norm_x = db.Column(db.Float, nullable=True)
+    norm_y = db.Column(db.Float, nullable=True)
+    frequency_mhz = db.Column(db.Integer, nullable=True)
+    security = db.Column(db.String(64), nullable=True)
+
     survey = db.relationship("Survey", back_populates="measurements")
 
     @validates("x", "y")
@@ -125,6 +209,14 @@ class Measurement(db.Model):
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"{key} must be a positive whole number.")
         return value
+
+    @validates("norm_x", "norm_y")
+    def _validate_normalized(self, key: str, value: Any) -> float | None:
+        return _validate_unit_coordinate(key, value)
+
+    @property
+    def has_normalized_position(self) -> bool:
+        return self.norm_x is not None and self.norm_y is not None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -141,6 +233,10 @@ class Measurement(db.Model):
             "ip_address": self.ip_address,
             "gateway": self.gateway,
             "timestamp": self.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "norm_x": self.norm_x,
+            "norm_y": self.norm_y,
+            "frequency_mhz": self.frequency_mhz,
+            "security": self.security,
         }
 
     def __repr__(self) -> str:
@@ -148,3 +244,22 @@ class Measurement(db.Model):
             f"<Measurement {self.id} survey={self.survey_id} "
             f"({self.x}, {self.y}) {self.signal_dbm} dBm>"
         )
+
+
+class Setting(db.Model):
+    """A small key/value store for application settings (Phase 2).
+
+    Only non-sensitive preferences such as signal thresholds and coverage
+    score weights live here.  Values are JSON encoded.
+    """
+
+    __tablename__ = "settings"
+
+    key = db.Column(db.String(64), primary_key=True)
+    value = db.Column(db.Text, nullable=False, default="{}")
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=datetime.now, onupdate=datetime.now
+    )
+
+    def __repr__(self) -> str:
+        return f"<Setting {self.key!r}>"

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}Settings &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Settings</h1>
+    <p class="page-header__sub">Adjust signal classification thresholds and the application-defined coverage-score formula.</p>
+  </div>
+</div>
+
+<div class="layout layout--two">
+  <form method="post" action="{{ url_for('settings.settings_page') }}" class="card form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="thresholds">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">Signal thresholds</h2>
+        <p class="muted">Values are the lower bound of each band in dBm.</p>
+      </div>
+    </header>
+    {% if threshold_errors.thresholds %}<p class="notice notice--error">{{ threshold_errors.thresholds }}</p>{% endif %}
+    {% for field, label, hint in [
+      ('excellent_min', 'Excellent starts at', 'Default -50 dBm'),
+      ('good_min', 'Good starts at', 'Default -65 dBm'),
+      ('fair_min', 'Fair starts at', 'Default -75 dBm'),
+      ('weak_min', 'Weak starts at (below is Dead Zone)', 'Default -85 dBm')
+    ] %}
+      <div class="form-field {% if threshold_errors[field] %}has-error{% endif %}">
+        <label for="{{ field }}">{{ label }}</label>
+        <input type="number" id="{{ field }}" name="{{ field }}" step="0.1" max="0" required
+               value="{{ form.get(field, thresholds[field]) if form else thresholds[field] }}">
+        <p class="field-hint">{{ hint }}</p>
+        {% if threshold_errors[field] %}<p class="field-error">{{ threshold_errors[field] }}</p>{% endif %}
+      </div>
+    {% endfor %}
+    <p class="field-hint">Thresholds must be negative and ordered Excellent &gt; Good &gt; Fair &gt; Weak.</p>
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">Save thresholds</button>
+    </div>
+  </form>
+
+  <form method="post" action="{{ url_for('settings.settings_page') }}" class="card form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="score">
+    <header class="card__header">
+      <div>
+        <h2 class="card__title">ColdSpot Coverage Score</h2>
+        <p class="muted">Application-defined metric, not an industry-standard Wi-Fi score.</p>
+      </div>
+    </header>
+    {% if score_errors.score %}<p class="notice notice--error">{{ score_errors.score }}</p>{% endif %}
+    {% for field, label, hint in [
+      ('signal_quality', 'Signal-quality weight', 'Default 0.45'),
+      ('acceptable_coverage', 'Acceptable-coverage weight', 'Default 0.35'),
+      ('weak_concentration', 'Weak-concentration weight', 'Default 0.20')
+    ] %}
+      <div class="form-field {% if score_errors[field] %}has-error{% endif %}">
+        <label for="{{ field }}">{{ label }}</label>
+        <input type="number" id="{{ field }}" name="{{ field }}" step="0.01" min="0" required
+               value="{{ form.get(field, score_config.as_dict()[field]) if form else score_config.as_dict()[field] }}">
+        <p class="field-hint">{{ hint }}</p>
+        {% if score_errors[field] %}<p class="field-error">{{ score_errors[field] }}</p>{% endif %}
+      </div>
+    {% endfor %}
+    <div class="form-row">
+      <div class="form-field {% if score_errors.dead_penalty %}has-error{% endif %}">
+        <label for="dead_penalty">Dead-zone penalty (0&ndash;1)</label>
+        <input type="number" id="dead_penalty" name="dead_penalty" step="0.01" min="0" max="1" required
+               value="{{ form.get('dead_penalty', score_config.dead_penalty) if form else score_config.dead_penalty }}">
+        {% if score_errors.dead_penalty %}<p class="field-error">{{ score_errors.dead_penalty }}</p>{% endif %}
+      </div>
+      <div class="form-field {% if score_errors.min_measurements %}has-error{% endif %}">
+        <label for="min_measurements">Minimum measurements</label>
+        <input type="number" id="min_measurements" name="min_measurements" step="1" min="1" max="100" required
+               value="{{ form.get('min_measurements', score_config.min_measurements) if form else score_config.min_measurements }}">
+        {% if score_errors.min_measurements %}<p class="field-error">{{ score_errors.min_measurements }}</p>{% endif %}
+      </div>
+      <div class="form-field {% if score_errors.min_locations %}has-error{% endif %}">
+        <label for="min_locations">Minimum locations</label>
+        <input type="number" id="min_locations" name="min_locations" step="1" min="1" max="100" required
+               value="{{ form.get('min_locations', score_config.min_locations) if form else score_config.min_locations }}">
+        {% if score_errors.min_locations %}<p class="field-error">{{ score_errors.min_locations }}</p>{% endif %}
+      </div>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">Save score settings</button>
+    </div>
+  </form>
+</div>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">Formula used by ColdSpot</h2></header>
+  <ol>
+    <li>Average the readings at each measured location. Empty grid cells are not used as strong coverage.</li>
+    <li><strong>Signal quality</strong>: normalize the mean location signal between the Weak/dead-zone threshold (0) and the Excellent threshold (1).</li>
+    <li><strong>Acceptable coverage</strong>: share of measured locations whose average is Fair or better.</li>
+    <li><strong>Weak concentration</strong>: share of measured locations in the Weak or Dead Zone bands; the score uses <code>1 - concentration</code>.</li>
+    <li>Combine the three components with the weights above (weights are normalized to sum 1), then multiply by <code>1 - dead_penalty &times; dead_zone_share</code>.</li>
+    <li>Multiply by 100 and clamp to 0&ndash;100. Scores below the minimum sample size are unavailable; small samples are marked preliminary.</li>
+  </ol>
+  <p class="muted">Changing these settings recalculates scores and heatmaps from the same stored measurements; no measurement data is modified.</p>
+</section>
+{% endblock %}

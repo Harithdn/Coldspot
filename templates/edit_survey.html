@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block title %}Edit {{ survey.name }} &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Edit survey</h1>
+    <p class="page-header__sub">{{ survey.name }} &middot; {{ survey.building }}, {{ survey.floor_label }}</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--ghost" href="{{ url_for('heatmap.heatmap_page', survey_id=survey.id) }}">Open coverage map</a>
+    <a class="btn btn--ghost" href="{{ url_for('survey.list_surveys_page') }}">Back to surveys</a>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('survey.edit_survey', survey_id=survey.id) }}" class="card form form--narrow" enctype="multipart/form-data" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-field {% if errors.name %}has-error{% endif %}">
+    <label for="name">Survey name</label>
+    <input type="text" id="name" name="name" maxlength="100" required value="{{ form.get('name', '') }}">
+    {% if errors.name %}<p class="field-error">{{ errors.name }}</p>{% endif %}
+  </div>
+
+  <div class="form-field {% if errors.building %}has-error{% endif %}">
+    <label for="building">Building</label>
+    <input type="text" id="building" name="building" maxlength="100" required value="{{ form.get('building', '') }}">
+    {% if errors.building %}<p class="field-error">{{ errors.building }}</p>{% endif %}
+  </div>
+
+  <div class="form-field {% if errors.floor %}has-error{% endif %}">
+    <label for="floor">Floor number</label>
+    <input type="number" id="floor" name="floor" required step="1" min="-10" max="200" value="{{ form.get('floor', '') }}">
+    {% if errors.floor %}<p class="field-error">{{ errors.floor }}</p>{% endif %}
+  </div>
+
+  <div class="form-row">
+    <div class="form-field {% if errors.grid_width %}has-error{% endif %}">
+      <label for="grid_width">Grid width (columns)</label>
+      <input type="number" id="grid_width" name="grid_width" required step="1" min="1" max="{{ max_grid_size }}" value="{{ form.get('grid_width', '') }}">
+      {% if errors.grid_width %}<p class="field-error">{{ errors.grid_width }}</p>{% endif %}
+    </div>
+    <div class="form-field {% if errors.grid_height %}has-error{% endif %}">
+      <label for="grid_height">Grid height (rows)</label>
+      <input type="number" id="grid_height" name="grid_height" required step="1" min="1" max="{{ max_grid_size }}" value="{{ form.get('grid_height', '') }}">
+      {% if errors.grid_height %}<p class="field-error">{{ errors.grid_height }}</p>{% endif %}
+    </div>
+  </div>
+  <p class="field-hint">Shrinking a grid does not delete measurements; readings outside the new grid are excluded from grid analytics.</p>
+
+  <fieldset class="form-fieldset">
+    <legend>Mapping style</legend>
+    <label class="radio-card">
+      <input type="radio" name="mapping_mode" value="grid" {% if form.get('mapping_mode') != 'floorplan' %}checked{% endif %}>
+      <span><strong>Grid-based mapping</strong><small>Use the reference grid.</small></span>
+    </label>
+    <label class="radio-card">
+      <input type="radio" name="mapping_mode" value="floorplan" {% if form.get('mapping_mode') == 'floorplan' %}checked{% endif %}>
+      <span><strong>Floor-plan-based mapping</strong><small>Place points on the uploaded image.</small></span>
+    </label>
+    {% if errors.mapping_mode %}<p class="field-error">{{ errors.mapping_mode }}</p>{% endif %}
+  </fieldset>
+
+  <div class="form-row">
+    <div class="form-field {% if errors.floorplan_width_m %}has-error{% endif %}">
+      <label for="floorplan_width_m">Floor-plan width (metres)</label>
+      <input type="number" id="floorplan_width_m" name="floorplan_width_m" step="0.1" min="0.1" max="10000" value="{{ form.get('floorplan_width_m') or '' }}">
+      {% if errors.floorplan_width_m %}<p class="field-error">{{ errors.floorplan_width_m }}</p>{% endif %}
+    </div>
+    <div class="form-field {% if errors.floorplan_height_m %}has-error{% endif %}">
+      <label for="floorplan_height_m">Floor-plan height (metres)</label>
+      <input type="number" id="floorplan_height_m" name="floorplan_height_m" step="0.1" min="0.1" max="10000" value="{{ form.get('floorplan_height_m') or '' }}">
+      {% if errors.floorplan_height_m %}<p class="field-error">{{ errors.floorplan_height_m }}</p>{% endif %}
+    </div>
+  </div>
+
+  {% if survey.has_floorplan %}
+    <div class="floorplan-preview">
+      <img src="{{ url_for('survey.floorplan_file', filename=survey.floorplan_image) }}" alt="Current floor plan for {{ survey.name }}">
+      <p class="field-hint">Current image: {{ survey.floorplan_original_name or survey.floorplan_image }}</p>
+    </div>
+  {% endif %}
+
+  <div class="form-field {% if errors.floorplan_image %}has-error{% endif %}">
+    <label for="floorplan_image">{% if survey.has_floorplan %}Replace{% else %}Upload{% endif %} floor-plan image (PNG, JPG or JPEG)</label>
+    <input type="file" id="floorplan_image" name="floorplan_image" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+    {% if errors.floorplan_image %}<p class="field-error">{{ errors.floorplan_image }}</p>{% endif %}
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn--ghost" href="{{ url_for('survey.list_surveys_page') }}">Cancel</a>
+    <button type="submit" class="btn btn--primary">Save changes</button>
+  </div>
+</form>
+
+{% if survey.has_floorplan %}
+  <form method="post" action="{{ url_for('survey.delete_floorplan', survey_id=survey.id) }}" class="card form form--narrow">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Remove floor plan</h2>
+    <p class="muted">Measurements keep their normalized coordinates. Removing the image switches the map to an empty floor-plan state until a new image is uploaded.</p>
+    <button type="submit" class="btn btn--danger-outline">Remove floor-plan image</button>
+  </form>
+{% endif %}
+{% endblock %}

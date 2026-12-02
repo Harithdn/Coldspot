@@ -15,5 +15,8 @@ data/*.db
 data/*.db-journal
 data/*.sqlite3
 
+# Uploaded floor plans are user data, never committed
+data/uploads/
+
 # Environment overrides
 .env

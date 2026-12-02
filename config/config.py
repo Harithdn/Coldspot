@@ -67,3 +67,26 @@ class Config:
 
     # How many rows the dashboard shows in its "recent" tables.
     RECENT_LIMIT = _int_env("COLDSPOT_RECENT_LIMIT", 8)
+
+    # Uploaded floor-plan images are stored outside the static folder and
+    # served through a validating route (see routes/survey.py).
+    UPLOAD_FOLDER = Path(
+        os.environ.get("COLDSPOT_UPLOAD_FOLDER", (DATA_DIR / "uploads" / "floorplans").as_posix())
+    )
+    MAX_FLOORPLAN_BYTES = _int_env("COLDSPOT_MAX_FLOORPLAN_BYTES", 8 * 1024 * 1024)
+    MAX_FLOORPLAN_DIMENSION = _int_env("COLDSPOT_MAX_FLOORPLAN_DIMENSION", 4000)
+    ALLOWED_FLOORPLAN_EXTENSIONS = frozenset({"png", "jpg", "jpeg"})
+
+    # ColdSpot Coverage Score weights (application-defined metric).
+    COVERAGE_SCORE_WEIGHTS = {
+        "signal_quality": _float_env("COLDSPOT_SCORE_WEIGHT_SIGNAL", 0.45),
+        "acceptable_coverage": _float_env("COLDSPOT_SCORE_WEIGHT_COVERAGE", 0.35),
+        "weak_concentration": _float_env("COLDSPOT_SCORE_WEIGHT_WEAK", 0.20),
+    }
+    COVERAGE_SCORE_DEAD_PENALTY = _float_env("COLDSPOT_SCORE_DEAD_PENALTY", 0.5)
+    MIN_MEASUREMENTS_FOR_SCORE = _int_env("COLDSPOT_MIN_MEASUREMENTS_FOR_SCORE", 3)
+    MIN_LOCATIONS_FOR_SCORE = _int_env("COLDSPOT_MIN_LOCATIONS_FOR_SCORE", 2)
+
+    # History charts are limited so a survey with thousands of readings stays
+    # responsive; the statistics always use every matching measurement.
+    HISTORY_MAX_CHART_POINTS = _int_env("COLDSPOT_HISTORY_MAX_POINTS", 1000)

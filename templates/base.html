@@ -30,7 +30,17 @@
         <a class="site-nav__link {% if endpoint.startswith('measurement.') %}is-active{% endif %}"
            href="{{ url_for('measurement.measure_page') }}">Record Measurement</a>
         <a class="site-nav__link {% if endpoint.startswith('heatmap.') %}is-active{% endif %}"
-           href="{{ url_for('heatmap.heatmap_page') }}">Coverage Heatmap</a>
+           href="{{ url_for('heatmap.heatmap_page') }}">Coverage Map</a>
+        <a class="site-nav__link {% if endpoint.startswith('history.') %}is-active{% endif %}"
+           href="{{ url_for('history.history_page') }}">Signal History</a>
+        <a class="site-nav__link {% if endpoint.startswith('networks.') %}is-active{% endif %}"
+           href="{{ url_for('networks.networks_page') }}">Networks</a>
+        <a class="site-nav__link {% if endpoint.startswith('analytics.') %}is-active{% endif %}"
+           href="{{ url_for('analytics.analytics_page') }}">Analytics</a>
+        <a class="site-nav__link {% if endpoint.startswith('reports.') %}is-active{% endif %}"
+           href="{{ url_for('reports.reports_page') }}">Reports</a>
+        <a class="site-nav__link {% if endpoint.startswith('settings.') %}is-active{% endif %}"
+           href="{{ url_for('settings.settings_page') }}">Settings</a>
       </nav>
     </div>
   </header>
@@ -51,7 +61,7 @@
 
   <footer class="site-footer">
     <div class="container">
-      <p>ColdSpot &middot; Phase 1 MVP &middot; Wi-Fi coverage &amp; dead-zone mapping</p>
+      <p>ColdSpot &middot; Phase 2 &middot; Wi-Fi coverage &amp; dead-zone mapping</p>
       <p class="site-footer__note">Runs entirely on this computer. No Wi-Fi data is sent anywhere.</p>
     </div>
   </footer>

@@ -32,6 +32,43 @@ def _parse_int(value: Any, label: str) -> int:
     raise ValueError(f"{label} must be a whole number.")
 
 
+def parse_int(
+    value: Any,
+    label: str,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> int:
+    """Public whole-number parser used by the settings and API forms."""
+    number = _parse_int(value, label)
+    if minimum is not None and number < minimum:
+        raise ValueError(f"{label} must be at least {minimum}.")
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{label} must be at most {maximum}.")
+    return number
+
+
+def parse_float(
+    value: Any,
+    label: str,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
+    """Parse a finite decimal number with optional inclusive bounds."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label} must be a number.")
+    try:
+        number = float(str(value).strip()) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a number.") from exc
+    if number != number or number in (float("inf"), float("-inf")):
+        raise ValueError(f"{label} must be a finite number.")
+    if minimum is not None and number < minimum:
+        raise ValueError(f"{label} must be at least {minimum:g}.")
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{label} must be at most {maximum:g}.")
+    return number
+
+
 def validate_grid_coordinate(survey: Any, x: Any, y: Any) -> tuple[int, int]:
     """Return ``(x, y)`` as integers or raise :class:`GridCoordinateError`.
 
@@ -72,6 +109,10 @@ def validate_survey_input(
     floor_raw = str(form.get("floor", "") or "").strip()
     width_raw = str(form.get("grid_width", "") or "").strip()
     height_raw = str(form.get("grid_height", "") or "").strip()
+    mapping_mode_raw = form.get("mapping_mode")
+    mapping_mode = str(mapping_mode_raw or "grid").strip().lower()
+    floorplan_width_raw = str(form.get("floorplan_width_m", "") or "").strip()
+    floorplan_height_raw = str(form.get("floorplan_height_m", "") or "").strip()
 
     cleaned: dict[str, Any] = {
         "name": name,
@@ -80,6 +121,16 @@ def validate_survey_input(
         "grid_width": width_raw,
         "grid_height": height_raw,
     }
+    # Keep the original Phase 1 result shape when the form has no Phase 2
+    # fields (useful for API callers); the web form always sends them.
+    if mapping_mode_raw is not None or floorplan_width_raw or floorplan_height_raw:
+        cleaned.update(
+            {
+                "mapping_mode": mapping_mode,
+                "floorplan_width_m": floorplan_width_raw,
+                "floorplan_height_m": floorplan_height_raw,
+            }
+        )
     errors: dict[str, str] = {}
 
     if not name:
@@ -112,6 +163,26 @@ def validate_survey_input(
         except ValueError:
             errors[field] = (
                 f"{label} must be a whole number between 1 and {max_grid_size}."
+            )
+
+    if mapping_mode not in ("grid", "floorplan"):
+        errors["mapping_mode"] = "Choose grid-based or floor-plan-based mapping."
+
+    for field, label in (
+        ("floorplan_width_m", "Floor-plan width"),
+        ("floorplan_height_m", "Floor-plan height"),
+    ):
+        if field not in cleaned:
+            continue
+        raw = cleaned[field]
+        if raw == "":
+            cleaned[field] = None
+            continue
+        try:
+            cleaned[field] = parse_float(raw, label, minimum=0.1, maximum=10_000)
+        except ValueError:
+            errors[field] = (
+                f"{label} must be a number between 0.1 and 10000 metres."
             )
 
     return cleaned, errors
