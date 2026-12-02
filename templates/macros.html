@@ -1,0 +1,60 @@
+{# Small reusable building blocks shared by the pages. #}
+
+{% macro signal_badge(info, extra_class='') %}
+  {% if info %}
+    <span class="badge {{ extra_class }}" style="background-color: {{ info.color }}; color: {{ info.text_color }};">{{ info.label }}</span>
+  {% else %}
+    <span class="badge badge--none {{ extra_class }}">No data</span>
+  {% endif %}
+{% endmacro %}
+
+
+{% macro signal_legend(items) %}
+  <ul class="legend">
+    {% for item in items %}
+      <li class="legend__item">
+        <span class="legend__swatch" style="background-color: {{ item.color }};"></span>
+        <span class="legend__label">{{ item.label }}</span>
+        <span class="legend__range">{{ item.range }}</span>
+      </li>
+    {% endfor %}
+    <li class="legend__item">
+      <span class="legend__swatch legend__swatch--empty"></span>
+      <span class="legend__label">No measurements</span>
+      <span class="legend__range">empty cell</span>
+    </li>
+    <li class="legend__item">
+      <span class="legend__swatch legend__swatch--hatched"></span>
+      <span class="legend__label">Dead-zone cell</span>
+      <span class="legend__range">hatched outline</span>
+    </li>
+  </ul>
+{% endmacro %}
+
+
+{% macro stat_card(label, value, sub='', badge=None) %}
+  <article class="stat-card">
+    <p class="stat-card__label">{{ label }}</p>
+    <p class="stat-card__value">{{ value }}</p>
+    {% if badge %}<p class="stat-card__badge">{{ badge }}</p>{% endif %}
+    {% if sub %}<p class="stat-card__sub">{{ sub }}</p>{% endif %}
+  </article>
+{% endmacro %}
+
+
+{% macro empty_state(title, message, action_url=None, action_label=None) %}
+  <div class="empty-state">
+    <h2 class="empty-state__title">{{ title }}</h2>
+    <p class="empty-state__message">{{ message }}</p>
+    {% if action_url and action_label %}
+      <a class="btn btn--primary" href="{{ action_url }}">{{ action_label }}</a>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+
+{% macro cell_list(cells) %}
+  {%- for x, y in cells -%}
+    ({{ x }}, {{ y }}){% if not loop.last %}, {% endif %}
+  {%- endfor -%}
+{% endmacro %}

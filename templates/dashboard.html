@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "macros.html" import signal_badge, stat_card, empty_state, cell_list %}
+
+{% block title %}Dashboard &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Dashboard</h1>
+    <p class="page-header__sub">Live Wi-Fi status and a summary of your coverage surveys.</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--ghost" href="{{ url_for('survey.create_survey') }}">New survey</a>
+    <a class="btn btn--primary" href="{{ url_for('measurement.measure_page') }}">Record measurement</a>
+  </div>
+</div>
+
+<section class="stat-grid" aria-label="Current status">
+  {{ stat_card("Connected network", network_name, network_sub) }}
+
+  {{ stat_card("Signal strength", signal_value, signal_sub) }}
+
+  {{ stat_card("Signal quality",
+               wifi_category.label if wifi_category else "No reading",
+               wifi_category.description if wifi_category else "A category appears once a signal reading is available") }}
+
+  {{ stat_card("Surveys", survey_count, "coverage maps created") }}
+
+  {{ stat_card("Measurements", measurement_count, "readings stored across all surveys") }}
+
+  {{ stat_card("Dead zones", dead_zone_count, dead_zone_sub) }}
+</section>
+
+<div class="layout layout--two">
+  {% include "partials/wifi_card.html" %}
+
+  <section class="card">
+    <header class="card__header">
+      <h2 class="card__title">Recent surveys</h2>
+      <a class="card__link" href="{{ url_for('survey.list_surveys_page') }}">View all</a>
+    </header>
+    {% if stats %}
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Survey</th>
+              <th>Building</th>
+              <th>Grid</th>
+              <th class="num">Measurements</th>
+              <th class="num">Dead zones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in stats %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('heatmap.heatmap_page', survey_id=item.survey.id) }}">{{ item.survey.name }}</a>
+                </td>
+                <td>
+                  {{ item.survey.building }}
+                  <span class="muted">&middot; {{ item.survey.floor_label }}</span>
+                </td>
+                <td>{{ item.survey.grid_width }} &times; {{ item.survey.grid_height }}</td>
+                <td class="num">{{ item.measurement_count }}</td>
+                <td class="num">{{ item.dead_zone_count }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {{ empty_state("No surveys yet",
+                     "Create a survey to describe the area you want to map.",
+                     url_for('survey.create_survey'),
+                     "Create your first survey") }}
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <header class="card__header">
+    <h2 class="card__title">Detected dead zones</h2>
+    <a class="card__link" href="{{ url_for('heatmap.heatmap_page') }}">Open heatmap</a>
+  </header>
+  {% if dead_zones %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Survey</th>
+            <th>Zone</th>
+            <th class="num">Cells</th>
+            <th>Average signal</th>
+            <th>Coordinates (x, y)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in dead_zones %}
+            {% set zone = entry.zone %}
+            {% set first_cell = zone.cells[0] %}
+            <tr>
+              <td>
+                <a href="{{ url_for('heatmap.heatmap_page', survey_id=entry.survey.id, cell=first_cell[0] ~ ',' ~ first_cell[1]) }}">{{ entry.survey.name }}</a>
+              </td>
+              <td>
+                #{{ zone.zone_id }}
+                {% if zone.isolated %}<span class="tag">isolated cell</span>{% endif %}
+              </td>
+              <td class="num">{{ zone.size }}</td>
+              <td>{{ zone.avg_dbm | dbm }} {{ signal_badge(category_info['dead_zone']) }}</td>
+              <td class="coords">{{ cell_list(zone.cells) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted table-note">
+      A dead zone is a cell whose average signal is below the dead-zone threshold.
+      Adjacent dead cells are grouped; a single dead cell is reported on its own.
+    </p>
+  {% else %}
+    <p class="muted">
+      No dead zones have been detected. Record measurements in a survey to analyse its coverage.
+    </p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Tests and tooling
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite database (created automatically on first start)
+data/*.db
+data/*.db-journal
+data/*.sqlite3
+
+# Environment overrides
+.env

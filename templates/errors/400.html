@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Request rejected &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+  <h1 class="page-header__title">Request rejected</h1>
+  <div class="alert alert--error">{{ message }}</div>
+  <div class="form-actions">
+    <a class="btn btn--primary" href="{{ url_for('dashboard.index') }}">Back to dashboard</a>
+  </div>
+</div>
+{% endblock %}

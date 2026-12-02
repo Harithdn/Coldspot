@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Something went wrong &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+  <h1 class="page-header__title">Something went wrong</h1>
+  <div class="alert alert--error">{{ message or "An unexpected error occurred." }}</div>
+  <p>If the problem keeps happening, restart the application and check the terminal for details.</p>
+  <div class="form-actions">
+    <a class="btn btn--primary" href="{{ url_for('dashboard.index') }}">Back to dashboard</a>
+  </div>
+</div>
+{% endblock %}

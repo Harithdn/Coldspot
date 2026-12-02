@@ -1,0 +1,40 @@
+{# Body of the "Current Wi-Fi connection" panel.
+
+   Rendered on the dashboard and the measurement page, and on its own by the
+   /wifi/panel endpoint so the Refresh button can replace it without a full
+   page reload. #}
+
+{% if wifi.error %}
+  <div class="alert alert--error">{{ wifi.error }}</div>
+{% endif %}
+
+{% if wifi.connected %}
+  <div class="wifi-summary">
+    <div class="wifi-summary__network">
+      <span class="wifi-summary__label">Connected to</span>
+      <strong class="wifi-summary__ssid">{{ wifi.ssid or "Hidden network (SSID not reported)" }}</strong>
+    </div>
+    {% if wifi_category %}
+      <span class="badge" style="background-color: {{ wifi_category.color }}; color: {{ wifi_category.text_color }};">{{ wifi_category.label }}</span>
+    {% endif %}
+  </div>
+  {% if wifi_category %}
+    <p class="wifi-summary__description">{{ wifi_category.description }}</p>
+  {% endif %}
+{% endif %}
+
+<dl class="field-grid">
+  {% for field in wifi.display_fields() %}
+    <div class="field">
+      <dt class="field__label">{{ field.label }}</dt>
+      <dd class="field__value">
+        <span>{{ field.value }}</span>
+        <span class="source source--{{ field.source }}">{{ field.source }}</span>
+      </dd>
+    </div>
+  {% endfor %}
+</dl>
+
+<p class="wifi-panel__meta">
+  Source: <code>{{ wifi.source }}</code>{% if wifi.platform_name %} on {{ wifi.platform_name }}{% endif %}
+</p>

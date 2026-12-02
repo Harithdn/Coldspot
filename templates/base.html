@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ColdSpot{% endblock %}</title>
+  <meta name="description" content="ColdSpot - Wi-Fi coverage and dead-zone mapping">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="{{ url_for('dashboard.index') }}">
+        <span class="brand__mark" aria-hidden="true"></span>
+        <span class="brand__text">ColdSpot</span>
+      </a>
+
+      <button class="nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false">
+        Menu
+      </button>
+
+      <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+        {% set endpoint = request.endpoint or '' %}
+        <a class="site-nav__link {% if endpoint.startswith('dashboard.') %}is-active{% endif %}"
+           href="{{ url_for('dashboard.index') }}">Dashboard</a>
+        <a class="site-nav__link {% if endpoint.startswith('survey.') %}is-active{% endif %}"
+           href="{{ url_for('survey.list_surveys_page') }}">Surveys</a>
+        <a class="site-nav__link {% if endpoint.startswith('measurement.') %}is-active{% endif %}"
+           href="{{ url_for('measurement.measure_page') }}">Record Measurement</a>
+        <a class="site-nav__link {% if endpoint.startswith('heatmap.') %}is-active{% endif %}"
+           href="{{ url_for('heatmap.heatmap_page') }}">Coverage Heatmap</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" id="main-content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="flash flash--{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>ColdSpot &middot; Phase 1 MVP &middot; Wi-Fi coverage &amp; dead-zone mapping</p>
+      <p class="site-footer__note">Runs entirely on this computer. No Wi-Fi data is sent anywhere.</p>
+    </div>
+  </footer>
+
+  {# Confirmation dialog used for destructive actions such as deleting a survey. #}
+  <div class="modal" id="confirm-modal" hidden>
+    <div class="modal__backdrop" data-modal-close></div>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <h2 class="modal__title" id="confirm-modal-title">Delete survey?</h2>
+      <p class="modal__message" data-modal-message></p>
+      <form method="post" data-modal-form class="modal__actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+        <button type="submit" class="btn btn--danger">Delete survey</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

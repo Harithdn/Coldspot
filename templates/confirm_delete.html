@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ survey.name }} &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+  <h1 class="page-header__title">Delete survey?</h1>
+  <p>
+    You are about to delete <strong>{{ survey.name }}</strong>
+    ({{ survey.building }}, {{ survey.floor_label }}, {{ survey.grid_width }} &times; {{ survey.grid_height }} grid).
+  </p>
+  <div class="alert alert--warning">
+    This also deletes {{ measurement_count }} recorded measurement{{ '' if measurement_count == 1 else 's' }}.
+    This action cannot be undone.
+  </div>
+  <form method="post" action="{{ url_for('survey.delete_survey', survey_id=survey.id) }}" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <a class="btn btn--ghost" href="{{ url_for('survey.list_surveys_page') }}">Cancel</a>
+    <button type="submit" class="btn btn--danger">Delete survey</button>
+  </form>
+</div>
+{% endblock %}
