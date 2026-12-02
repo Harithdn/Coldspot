@@ -6,6 +6,8 @@ from flask import Blueprint, current_app, render_template
 
 from services import wifi_scanner
 from services.coverage import list_surveys, summarize_surveys
+from services.scoring import compute_coverage_score
+from services.settings_store import current_score_config
 from services.signal_analyzer import CATEGORY_INFO, classify_signal
 from services.wifi_scanner import WifiInfo
 
@@ -23,6 +25,17 @@ def index():
     )
 
     stats = summarize_surveys(list_surveys(), thresholds)
+    score_config = current_score_config()
+    scores = {
+        item.survey.id: compute_coverage_score(item.survey, thresholds, score_config)
+        for item in stats
+    }
+    available_scores = [score.score for score in scores.values() if score.available]
+    average_score = (
+        round(sum(available_scores) / len(available_scores), 1)
+        if available_scores
+        else None
+    )
 
     dead_zones = [
         {"survey": item.survey, "zone": zone}
@@ -48,6 +61,9 @@ def index():
             f"{weak_cell_count} weak cell{'' if weak_cell_count == 1 else 's'}"
         ),
         stats=stats[:recent_limit],
+        scores=scores,
+        average_score=average_score,
+        scored_survey_count=len(available_scores),
         survey_count=len(stats),
         measurement_count=sum(item.measurement_count for item in stats),
         dead_zone_count=len(dead_zones),

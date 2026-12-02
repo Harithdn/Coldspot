@@ -17,6 +17,20 @@
                  url_for('survey.create_survey'),
                  "Create a survey") }}
 {% else %}
+  {% if target_ssid or target_bssid %}
+    <div class="notice">
+      <strong>Network comparison target:</strong>
+      {{ target_ssid or "Hidden network" }}{% if target_bssid %} &middot; {{ target_bssid }}{% endif %}.
+      Connect this computer to that network before recording. ColdSpot verifies the
+      live connection and will not store a reading from a different network.
+    </div>
+  {% endif %}
+  {% if survey and survey.mapping_mode == 'floorplan' %}
+    <div class="notice">
+      This survey uses floor-plan mapping. You can also
+      <a href="{{ url_for('heatmap.heatmap_page', survey_id=survey.id) }}">place points on its coverage map</a>.
+    </div>
+  {% endif %}
   <div class="layout layout--two">
     <section class="card">
       <header class="card__header">
@@ -63,6 +77,8 @@
         <form method="post" action="{{ url_for('measurement.record_measurement') }}" class="measure-form" data-measure-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="survey_id" value="{{ survey.id }}">
+          {% if target_ssid %}<input type="hidden" name="target_ssid" value="{{ target_ssid }}">{% endif %}
+          {% if target_bssid %}<input type="hidden" name="target_bssid" value="{{ target_bssid }}">{% endif %}
           <div class="form-row">
             <div class="form-field">
               <label for="x">X (1&ndash;{{ survey.grid_width }})</label>

@@ -132,4 +132,9 @@ def build_heatmap_payload(survey: Survey, analysis: GridAnalysis) -> dict[str, A
         },
         "dead_zones": dead_zones,
         "weak_cells": weak_cells,
+        "notes": [
+            "Every coloured cell is the average of actual measurements taken "
+            "there; empty cells stay grey and are never counted as coverage.",
+            "Grid cells have no interpolated or simulated values.",
+        ],
     }

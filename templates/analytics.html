@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "macros.html" import empty_state, stat_card, signal_badge %}
+
+{% block title %}Coverage analytics &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Coverage analytics</h1>
+    <p class="page-header__sub">Charts are generated from the measurements stored for the selected survey.</p>
+  </div>
+</div>
+
+{% if not surveys %}
+  {{ empty_state("No surveys yet",
+                 "Create a survey and record measurements to see coverage analytics.",
+                 url_for('survey.create_survey'),
+                 "Create a survey") }}
+{% else %}
+  <form method="get" action="{{ url_for('analytics.analytics_page') }}" class="card toolbar">
+    <label for="survey_id">Survey</label>
+    <select id="survey_id" name="survey_id" data-auto-submit>
+      {% for item in surveys %}
+        <option value="{{ item.id }}" {% if item.id == survey.id %}selected{% endif %}>{{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn--ghost">Show</button>
+    <a class="btn btn--ghost" href="{{ url_for('reports.report_preview', survey_id=survey.id) }}">Open report</a>
+    <a class="btn btn--primary" href="{{ url_for('measurement.measure_page', survey_id=survey.id) }}">Record measurement</a>
+  </form>
+
+  {% if payload.statistics.total_measurements == 0 %}
+    {{ empty_state("No measurements to analyse",
+                   "Record Wi-Fi measurements in this survey to see signal distribution, coverage quality and dead-zone analytics.",
+                   url_for('measurement.measure_page', survey_id=survey.id),
+                   "Record a measurement") }}
+  {% else %}
+    <section class="stat-grid" aria-label="Signal statistics">
+      {{ stat_card("Average signal", payload.statistics.average_dbm | dbm, "across all stored readings") }}
+      {{ stat_card("Minimum signal", payload.statistics.min_dbm | dbm, "weakest stored reading") }}
+      {{ stat_card("Maximum signal", payload.statistics.max_dbm | dbm, "strongest stored reading") }}
+      {{ stat_card("Total measurements", payload.statistics.total_measurements,
+                   payload.statistics.total_locations ~ " measured locations") }}
+      {% if payload.score.available %}
+        {{ stat_card("ColdSpot Coverage Score", '%.1f'|format(payload.score.score) ~ " / 100",
+                     payload.score.category_label ~ (" · preliminary" if payload.score.preliminary else "")) }}
+      {% else %}
+        {{ stat_card("ColdSpot Coverage Score", "Unavailable", payload.score.reason) }}
+      {% endif %}
+      {{ stat_card("Measured area", '%.1f'|format(payload.statistics.measured_area_percent) ~ "%", "of the reference grid has measurements") }}
+    </section>
+
+    <div class="layout layout--two">
+      <section class="card">
+        <header class="card__header">
+          <div>
+            <h2 class="card__title">Signal distribution</h2>
+            <p class="muted">Number of measured locations in each signal category.</p>
+          </div>
+        </header>
+        <div class="chart-wrap"><canvas data-distribution-chart aria-label="Signal distribution" role="img"></canvas></div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <div>
+            <h2 class="card__title">Coverage quality</h2>
+            <p class="muted">Percentage of measured locations in each category.</p>
+          </div>
+        </header>
+        <div class="chart-wrap"><canvas data-quality-chart aria-label="Coverage quality" role="img"></canvas></div>
+      </section>
+    </div>
+
+    <div class="layout layout--two">
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Dead-zone analysis</h2>
+        </header>
+        <div class="stat-grid stat-grid--compact">
+          {{ stat_card("Dead-zone locations", payload.dead_zone_analysis.dead_locations, "below the dead-zone threshold") }}
+          {{ stat_card("Weak-signal locations", payload.dead_zone_analysis.weak_locations, "in the Weak band") }}
+          {{ stat_card("Area affected", '%.1f'|format(payload.dead_zone_analysis.affected_percent) ~ "%", "of measured locations are weak or dead") }}
+          {{ stat_card("Dead-zone areas", payload.dead_zone_analysis.dead_zone_areas,
+                       payload.dead_zone_analysis.isolated_dead_zones ~ " isolated single-cell areas") }}
+        </div>
+        <p class="muted">Dead-zone areas group edge-adjacent dead cells on the reference grid. Locations are individual measurement positions.</p>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Locations with the poorest signal</h2>
+        </header>
+        {% if payload.dead_zone_analysis.poorest_locations %}
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Location</th><th>Average</th><th>Category</th><th class="num">Readings</th></tr></thead>
+              <tbody>
+                {% for location in payload.dead_zone_analysis.poorest_locations %}
+                  <tr>
+                    <td class="nowrap">{{ location.label }}</td>
+                    <td class="nowrap">{{ location.avg_dbm | dbm }}</td>
+                    <td>{{ signal_badge(category_info[location.category]) }}</td>
+                    <td class="num">{{ location.count }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">No measured locations.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <script id="analytics-chart-data" type="application/json">{{ {
+      "distribution": payload.distribution,
+      "thresholds": payload.thresholds
+    } | tojson }}</script>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if surveys %}
+    <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/analytics.js') }}"></script>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "macros.html" import empty_state, stat_card %}
+
+{% block title %}Signal history &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Signal history</h1>
+    <p class="page-header__sub">Historical measurements from the database. Timestamps are shown in this computer's local time.</p>
+  </div>
+</div>
+
+{% if not surveys %}
+  {{ empty_state("No surveys yet",
+                 "Create a survey and record measurements to build a signal history.",
+                 url_for('survey.create_survey'),
+                 "Create a survey") }}
+{% else %}
+  <form method="get" action="{{ url_for('history.history_page') }}" class="card form">
+    <div class="form-row form-row--filters">
+      <div class="form-field">
+        <label for="survey_id">Survey</label>
+        <select id="survey_id" name="survey_id">
+          {% for item in surveys %}
+            <option value="{{ item.id }}" {% if item.id == survey.id %}selected{% endif %}>{{ item.name }} &mdash; {{ item.building }}, {{ item.floor_label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="location">Location</label>
+        <select id="location" name="location">
+          <option value="">All locations</option>
+          {% for option in location_options %}
+            <option value="{{ option.key }}" {% if filters.location == option.key %}selected{% endif %}>
+              {{ option.label }} &middot; {{ option.count }} reading{{ '' if option.count == 1 else 's' }} (avg {{ option.avg_dbm | dbm }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="ssid">SSID</label>
+        <select id="ssid" name="ssid">
+          <option value="">All SSIDs</option>
+          {% for ssid in network_options.ssids %}
+            <option value="{{ ssid }}" {% if filters.ssid == ssid %}selected{% endif %}>{{ ssid }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="bssid">BSSID</label>
+        <select id="bssid" name="bssid">
+          <option value="">All BSSIDs</option>
+          {% for bssid in network_options.bssids %}
+            <option value="{{ bssid }}" {% if filters.bssid == bssid %}selected{% endif %}>{{ bssid }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-row form-row--filters">
+      <div class="form-field">
+        <label for="date_from">From date</label>
+        <input type="date" id="date_from" name="date_from" value="{{ filters.date_from.strftime('%Y-%m-%d') if filters.date_from else '' }}">
+      </div>
+      <div class="form-field">
+        <label for="date_to">To date</label>
+        <input type="date" id="date_to" name="date_to" value="{{ filters.date_to.strftime('%Y-%m-%d') if filters.date_to else '' }}">
+      </div>
+      <div class="form-field">
+        <label for="time_from">From time</label>
+        <input type="time" id="time_from" name="time_from" value="{{ filters.time_from.strftime('%H:%M') if filters.time_from else '' }}">
+      </div>
+      <div class="form-field">
+        <label for="time_to">To time</label>
+        <input type="time" id="time_to" name="time_to" value="{{ filters.time_to.strftime('%H:%M') if filters.time_to else '' }}">
+      </div>
+    </div>
+    <details class="period-filters">
+      <summary>Compare two measurement periods (optional)</summary>
+      <div class="form-row form-row--filters">
+        <div class="form-field">
+          <label for="a_from">Period A from</label>
+          <input type="date" id="a_from" name="a_from" value="{{ request.args.get('a_from', '') }}">
+        </div>
+        <div class="form-field">
+          <label for="a_to">Period A to</label>
+          <input type="date" id="a_to" name="a_to" value="{{ request.args.get('a_to', '') }}">
+        </div>
+        <div class="form-field">
+          <label for="b_from">Period B from</label>
+          <input type="date" id="b_from" name="b_from" value="{{ request.args.get('b_from', '') }}">
+        </div>
+        <div class="form-field">
+          <label for="b_to">Period B to</label>
+          <input type="date" id="b_to" name="b_to" value="{{ request.args.get('b_to', '') }}">
+        </div>
+      </div>
+      <p class="field-hint">Periods use the survey/network/location filters above, but ignore the main date/time filter. Each period is plotted by reading number so different dates can be compared.</p>
+    </details>
+    <div class="form-actions">
+      <a class="btn btn--ghost" href="{{ url_for('history.history_page', survey_id=survey.id) }}">Reset filters</a>
+      <button type="submit" class="btn btn--primary">Apply filters</button>
+    </div>
+  </form>
+
+  {% if payload.statistics %}
+    <section class="stat-grid" aria-label="Historical signal statistics">
+      {{ stat_card("Minimum signal", payload.statistics.min_dbm | dbm, "weakest matching reading") }}
+      {{ stat_card("Maximum signal", payload.statistics.max_dbm | dbm, "strongest matching reading") }}
+      {{ stat_card("Average signal", payload.statistics.avg_dbm | dbm, payload.statistics.count ~ " matching readings") }}
+      {{ stat_card("Signal variation", '%.2f'|format(payload.statistics.variation_dbm) ~ " dB", "standard deviation · range " ~ '%.1f'|format(payload.statistics.range_dbm) ~ " dB") }}
+      {{ stat_card("First reading", payload.statistics.first_timestamp | datetime('%Y-%m-%d %H:%M'), "oldest matching timestamp") }}
+      {{ stat_card("Last reading", payload.statistics.last_timestamp | datetime('%Y-%m-%d %H:%M'), "newest matching timestamp") }}
+    </section>
+    <p class="muted">{{ payload.variation_text }}</p>
+  {% endif %}
+
+  {% if payload.insufficient %}
+    {{ empty_state("Not enough historical data",
+                   "At least two matching measurements are needed to draw a meaningful history chart. Record more measurements or widen the filters.",
+                   url_for('measurement.measure_page', survey_id=survey.id),
+                   "Record a measurement") }}
+  {% else %}
+    <div class="layout layout--two">
+      <section class="card">
+        <header class="card__header">
+          <div>
+            <h2 class="card__title">Signal strength over time</h2>
+            <p class="muted">Actual measurements, oldest to newest.{% if payload.series.shown < payload.series.total %} Showing {{ payload.series.shown }} of {{ payload.series.total }} readings for readability.{% endif %}</p>
+          </div>
+        </header>
+        <div class="chart-wrap"><canvas data-history-chart aria-label="Signal strength over time" role="img"></canvas></div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <div>
+            <h2 class="card__title">Signal variation at a location</h2>
+            <p class="muted">{% if filters.location %}Filtered to the selected location.{% else %}Select a location in the filters to see its history.{% endif %}</p>
+          </div>
+        </header>
+        {% if payload.location_series and payload.location_series.total %}
+          <div class="chart-wrap"><canvas data-location-chart aria-label="Signal variation at selected location" role="img"></canvas></div>
+        {% else %}
+          <p class="muted">No location selected. Choose one from the Location filter and apply the filters.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="card">
+      <header class="card__header">
+        <div>
+          <h2 class="card__title">Comparison between measurement periods</h2>
+          <p class="muted">Only actual readings in each period are plotted.</p>
+        </div>
+      </header>
+      {% if payload.period_comparison %}
+        <div class="stat-grid stat-grid--compact">
+          {% for period in payload.period_comparison.periods %}
+            {% set stats = period.statistics %}
+            {{ stat_card(period.label,
+                         (stats.avg_dbm | dbm) if stats else "No readings",
+                         (stats.count ~ " readings · min " ~ stats.min_dbm ~ " · max " ~ stats.max_dbm) if stats else "Adjust the period dates") }}
+          {% endfor %}
+        </div>
+        {% if payload.period_comparison.periods[0].total and payload.period_comparison.periods[1].total %}
+          <div class="chart-wrap"><canvas data-period-chart aria-label="Signal comparison between periods" role="img"></canvas></div>
+        {% else %}
+          <p class="muted">Both periods need at least one measurement to draw the comparison.</p>
+        {% endif %}
+      {% else %}
+        <p class="muted">Enter Period A and Period B dates above, then apply the filters to compare them.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <script id="history-chart-data" type="application/json">
+    {{ {
+      "series": payload.series,
+      "locationSeries": payload.location_series,
+      "periodComparison": payload.period_comparison,
+      "hasLocation": filters.location is not none,
+      "colors": legend_items | map(attribute='color') | list,
+      "categoryKeys": legend_items | map(attribute='category') | list
+    } | tojson }}
+  </script>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if surveys %}
+    <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/history.js') }}"></script>
+  {% endif %}
+{% endblock %}

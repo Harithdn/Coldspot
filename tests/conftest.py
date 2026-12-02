@@ -19,6 +19,7 @@ def app(tmp_path):
             "TESTING": True,
             "SECRET_KEY": "test-secret",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database.as_posix()}",
+            "UPLOAD_FOLDER": tmp_path / "uploads",
             "WIFI_COMMAND_TIMEOUT": 1.0,
             # CSRF is covered by its own tests; the other tests post directly.
             "CSRF_PROTECT": False,
@@ -42,6 +43,7 @@ def make_survey(app):
         floor: int = 2,
         width: int = 5,
         height: int = 5,
+        **overrides,
     ) -> int:
         with app.app_context():
             survey = Survey(
@@ -50,6 +52,7 @@ def make_survey(app):
                 floor=floor,
                 grid_width=width,
                 grid_height=height,
+                **overrides,
             )
             db.session.add(survey)
             db.session.commit()
@@ -117,6 +120,17 @@ def fake_wifi(monkeypatch):
 
     monkeypatch.setattr(wifi_scanner, "get_wifi_info", _read)
     return state
+
+
+def make_image_bytes(image_format: str = "PNG", size=(400, 300), color=(200, 210, 220)) -> bytes:
+    """Return a genuine in-memory image for upload tests."""
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format=image_format)
+    return buffer.getvalue()
 
 
 def connected_wifi_info(**overrides) -> WifiInfo:

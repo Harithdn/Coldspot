@@ -24,6 +24,9 @@
   var dataUrl = container.getAttribute("data-heatmap-url");
   var measureUrl = container.getAttribute("data-measure-url");
   var initialCell = container.getAttribute("data-initial-cell");
+  var toggleValues = document.querySelector("[data-toggle-values]");
+  var thresholdSlider = document.querySelector("[data-grid-threshold]");
+  var thresholdOutput = document.querySelector("[data-threshold-value]");
 
   var payload = null;
   var cellsByKey = {};
@@ -243,6 +246,27 @@
       svg.appendChild(buildCell(cell));
     });
 
+    if (
+        survey.router_x !== null && survey.router_x !== undefined &&
+        survey.router_y !== null && survey.router_y !== undefined
+      ) {
+      var routerX = MARGIN_LEFT + survey.router_x * (width * step - GAP);
+      var routerY = MARGIN_TOP + survey.router_y * (height * step - GAP);
+      var router = createSvg("g", {
+        "class": "map-router",
+        transform: "translate(" + routerX + "," + routerY + ")",
+      });
+      router.appendChild(createSvg("circle", { r: 14, "class": "map-router__dot" }));
+      var routerLabel = createSvg("text", {
+        "class": "map-router__label",
+        x: 20,
+        y: 5,
+      });
+      routerLabel.textContent = "Router / AP";
+      router.appendChild(routerLabel);
+      svg.appendChild(router);
+    }
+
     svg.removeAttribute("hidden");
     status.hidden = true;
   }
@@ -412,6 +436,36 @@
     });
   }
 
+  /* ---- View controls ------------------------------------------------------ */
+
+  function applyViewOptions() {
+    if (toggleValues) {
+      svg.classList.toggle("hide-values", !toggleValues.checked);
+    }
+    if (thresholdSlider) {
+      var threshold = Number(thresholdSlider.value);
+      if (thresholdOutput) {
+        thresholdOutput.textContent = String(threshold);
+      }
+      Object.keys(cellsByKey).forEach(function (key) {
+        var cell = cellsByKey[key];
+        var node = cellNode(cell.x, cell.y);
+        if (!node) {
+          return;
+        }
+        var below = cell.avg_dbm !== null && cell.avg_dbm < threshold;
+        node.classList.toggle("is-below-threshold", below);
+      });
+    }
+  }
+
+  if (toggleValues) {
+    toggleValues.addEventListener("change", applyViewOptions);
+  }
+  if (thresholdSlider) {
+    thresholdSlider.addEventListener("input", applyViewOptions);
+  }
+
   /* ---- Start ------------------------------------------------------------- */
 
   fetch(dataUrl, { headers: { Accept: "application/json" } })
@@ -425,6 +479,7 @@
       payload = data;
       render();
       bindHighlightRows();
+      applyViewOptions();
 
       if (initialCell) {
         var coords = initialCell.split(",").map(Number);

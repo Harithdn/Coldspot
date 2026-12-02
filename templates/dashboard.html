@@ -28,6 +28,10 @@
 
   {{ stat_card("Measurements", measurement_count, "readings stored across all surveys") }}
 
+  {{ stat_card("Avg coverage score",
+               ('%.1f'|format(average_score) ~ " / 100") if average_score is not none else "N/A",
+               (scored_survey_count ~ " survey" ~ ("" if scored_survey_count == 1 else "s") ~ " with enough data") if average_score is not none else "Record at least 3 measurements at 2 locations") }}
+
   {{ stat_card("Dead zones", dead_zone_count, dead_zone_sub) }}
 </section>
 
@@ -48,6 +52,7 @@
               <th>Building</th>
               <th>Grid</th>
               <th class="num">Measurements</th>
+              <th>Coverage score</th>
               <th class="num">Dead zones</th>
             </tr>
           </thead>
@@ -61,8 +66,17 @@
                   {{ item.survey.building }}
                   <span class="muted">&middot; {{ item.survey.floor_label }}</span>
                 </td>
-                <td>{{ item.survey.grid_width }} &times; {{ item.survey.grid_height }}</td>
+                <td>{{ item.survey.grid_width }} &times; {{ item.survey.grid_height }}{% if item.survey.mapping_mode == 'floorplan' %}<br><span class="muted">floor plan</span>{% endif %}</td>
                 <td class="num">{{ item.measurement_count }}</td>
+                <td>
+                  {% set score = scores[item.survey.id] %}
+                  {% if score.available %}
+                    <strong>{{ '%.1f'|format(score.score) }}</strong> <span class="muted">/ 100</span>
+                    {% if score.preliminary %}<span class="tag">preliminary</span>{% endif %}
+                  {% else %}
+                    <span class="muted">N/A</span>
+                  {% endif %}
+                </td>
                 <td class="num">{{ item.dead_zone_count }}</td>
               </tr>
             {% endfor %}

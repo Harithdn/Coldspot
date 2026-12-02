@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "macros.html" import stat_card, signal_badge %}
+
+{% block title %}Report: {{ survey.name }} &middot; ColdSpot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-header__title">Survey report</h1>
+    <p class="page-header__sub">{{ survey.name }} &middot; generated {{ context.generated_at | datetime }}</p>
+  </div>
+  <div class="page-header__actions">
+    <a class="btn btn--ghost" href="{{ url_for('reports.reports_page') }}">All reports</a>
+    <a class="btn btn--ghost" href="{{ url_for('reports.export_csv', survey_id=survey.id) }}">CSV</a>
+    <a class="btn btn--ghost" href="{{ url_for('reports.export_json', survey_id=survey.id) }}">JSON</a>
+    <a class="btn btn--primary" href="{{ url_for('reports.export_pdf', survey_id=survey.id) }}">Download PDF</a>
+  </div>
+</div>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">1. Survey information</h2></header>
+  <div class="table-wrap">
+    <table class="table table--compact">
+      <tbody>
+        <tr><th>Survey name</th><td>{{ survey.name }}</td></tr>
+        <tr><th>Building</th><td>{{ survey.building }}</td></tr>
+        <tr><th>Floor</th><td>{{ survey.floor_label }}</td></tr>
+        <tr><th>Survey date</th><td>{{ survey.created_at | datetime('%Y-%m-%d') }}</td></tr>
+        <tr><th>Mapping mode</th><td>{% if survey.mapping_mode == 'floorplan' %}Floor plan{% else %}Grid{% endif %} ({{ survey.grid_width }} &times; {{ survey.grid_height }} reference grid)</td></tr>
+        <tr><th>Floor-plan dimensions</th><td>{% if survey.floorplan_width_m and survey.floorplan_height_m %}{{ '%g'|format(survey.floorplan_width_m) }} m &times; {{ '%g'|format(survey.floorplan_height_m) }} m{% else %}Not specified{% endif %}</td></tr>
+        <tr><th>Wi-Fi network(s)</th><td>
+          {% set networks = context.measurements | map(attribute='ssid') | unique | list %}
+          {{ networks | join(', ') if networks else 'No measurements' }}
+        </td></tr>
+        <tr><th>Number of measurements</th><td>{{ context.measurements|length }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">2. Coverage summary</h2></header>
+  <div class="stat-grid stat-grid--compact">
+    {% if context.score.available %}
+      {{ stat_card("ColdSpot Coverage Score", '%.1f'|format(context.score.score) ~ " / 100",
+                   context.score.category_label ~ (" · preliminary" if context.score.preliminary else "")) }}
+    {% else %}
+      {{ stat_card("ColdSpot Coverage Score", "Unavailable", context.score.reason) }}
+    {% endif %}
+    {{ stat_card("Average signal", context.score.average_dbm | dbm if context.score.average_dbm is not none else "No data", "mean of location averages") }}
+    {{ stat_card("Best signal", context.score.max_dbm | dbm if context.score.max_dbm is not none else "No data", "strongest stored reading") }}
+    {{ stat_card("Worst signal", context.score.min_dbm | dbm if context.score.min_dbm is not none else "No data", "weakest stored reading") }}
+    {{ stat_card("Coverage percentage", '%.1f'|format(context.score.acceptable_percent) ~ "%", "measured locations at Fair or better") }}
+    {{ stat_card("Dead-zone percentage", '%.1f'|format(context.score.dead_percent) ~ "%", "measured locations below the dead-zone threshold") }}
+  </div>
+  {% if context.score.reason %}<p class="muted">{{ context.score.reason }}</p>{% endif %}
+  <details class="score-explanation">
+    <summary>How the score is calculated</summary>
+    <ul>{% for line in context.explanation %}<li>{{ line }}</li>{% endfor %}</ul>
+  </details>
+</section>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">3. Coverage heatmap</h2></header>
+  <img class="report-heatmap" src="{{ heatmap_image_url }}" alt="Coverage heatmap for {{ survey.name }}">
+  <p class="muted">Grid cells show measured averages. On floor plans, the surface between dots is estimated with inverse distance weighting; dots are actual measurements.</p>
+</section>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">4. Weak areas</h2></header>
+  {% if context.weak_areas %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Location</th><th>Average signal</th><th>Signal category</th><th class="num">Readings</th></tr></thead>
+        <tbody>
+          {% for location in context.weak_areas %}
+            <tr>
+              <td class="nowrap">{{ location.label }}</td>
+              <td class="nowrap">{{ location.avg_dbm | dbm }}</td>
+              <td>{{ signal_badge(category_info[location.category.value]) }}</td>
+              <td class="num">{{ location.count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">No weak-signal or dead-zone locations were measured.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">5. Historical analysis</h2></header>
+  {% if context.history and context.history.count >= 2 %}
+    <div class="stat-grid stat-grid--compact">
+      {{ stat_card("Readings", context.history.count, "stored measurements") }}
+      {{ stat_card("Minimum", context.history.min_dbm | dbm, "weakest reading") }}
+      {{ stat_card("Maximum", context.history.max_dbm | dbm, "strongest reading") }}
+      {{ stat_card("Average", context.history.avg_dbm | dbm, "across all readings") }}
+      {{ stat_card("Variation", '%.2f'|format(context.history.variation_dbm) ~ " dB", "standard deviation") }}
+      {{ stat_card("Range", '%.1f'|format(context.history.range_dbm) ~ " dB", "max minus min") }}
+    </div>
+    <p class="muted">First reading: {{ context.history.first_timestamp | datetime }} &middot; Last reading: {{ context.history.last_timestamp | datetime }}</p>
+  {% else %}
+    <p class="muted">Insufficient historical data: at least two measurements are needed to describe variation over time.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card__header"><h2 class="card__title">6. Recommendations</h2></header>
+  <ul class="recommendation-list">
+    {% for recommendation in context.recommendations %}
+      <li>{{ recommendation }}</li>
+    {% endfor %}
+  </ul>
+  <p class="muted">Recommendations are based on the measurements in this survey. They are suggestions to investigate, not guarantees of improvement.</p>
+</section>
+
+<p class="notice">The ColdSpot Coverage Score is an application-defined metric, not an industry-standard Wi-Fi score. Floor-plan heatmaps are based on collected measurements; interpolated values are not stored as measurements.</p>
+{% endblock %}

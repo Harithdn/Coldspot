@@ -1213,3 +1213,379 @@ main {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- Phase 2: forms, notices and score ---------------------------------- */
+
+.form-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.form-fieldset legend {
+  font-size: 0.9rem;
+  font-weight: 650;
+  margin-bottom: 0.5rem;
+}
+
+.radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  margin-bottom: 0.55rem;
+  cursor: pointer;
+  background: var(--surface);
+}
+
+.radio-card:hover {
+  border-color: var(--primary);
+}
+
+.radio-card input {
+  margin-top: 0.3rem;
+}
+
+.radio-card small {
+  display: block;
+  color: var(--text-muted);
+  font-weight: 400;
+  margin-top: 0.15rem;
+}
+
+.form-row--filters {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1e3a8a;
+  border-radius: var(--radius);
+  margin-bottom: 1rem;
+}
+
+.notice--error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.score-card .card__header {
+  align-items: center;
+}
+
+.score-badge {
+  display: grid;
+  justify-items: end;
+  flex-shrink: 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius);
+  background: #e2e8f0;
+  color: #0f172a;
+  min-width: 140px;
+}
+
+.score-badge__value {
+  font-size: 1.8rem;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.score-badge__max {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.score-badge__label {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.score-badge--excellent {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.score-badge--good {
+  background: #ecfccb;
+  color: #365314;
+}
+
+.score-badge--fair {
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.score-badge--weak {
+  background: #ffedd5;
+  color: #7c2d12;
+}
+
+.score-badge--poor {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+
+.score-badge--unavailable {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.score-explanation {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.score-explanation summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--primary);
+}
+
+.score-explanation ul {
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.score-explanation li {
+  margin-bottom: 0.35rem;
+}
+
+/* ---- Floor-plan map ------------------------------------------------------- */
+
+.floorplan-controls {
+  align-items: center;
+}
+
+.check-control,
+.range-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.range-control input[type="range"] {
+  width: 130px;
+  accent-color: var(--primary);
+}
+
+.floorplan {
+  position: relative;
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-height: 160px;
+}
+
+.floorplan__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.floorplan__canvas,
+.floorplan__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.floorplan__canvas {
+  pointer-events: none;
+}
+
+.floorplan__svg {
+  touch-action: manipulation;
+}
+
+.floorplan__svg.is-placing-router {
+  cursor: crosshair;
+}
+
+.floorplan__status {
+  position: absolute;
+  z-index: 3;
+  top: 0.75rem;
+  left: 0.75rem;
+  right: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 8px;
+  color: var(--text-muted);
+  box-shadow: var(--shadow);
+}
+
+.floorplan__status.is-error {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.map-point {
+  cursor: pointer;
+  outline: none;
+}
+
+/* Transparent full-size rectangle so clicks anywhere on the plan are caught. */
+.map-hit-area {
+  pointer-events: all;
+}
+
+.map-point__dot {
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+
+.map-point.is-below-threshold .map-point__dot {
+  stroke: #0f172a;
+  stroke-width: 4;
+  stroke-dasharray: 4 2;
+}
+
+.map-point.is-selected .map-point__dot {
+  stroke: #2563eb;
+  stroke-width: 6;
+}
+
+.map-point__value {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #0f172a;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.map-point__pending {
+  fill: rgba(37, 99, 235, 0.35);
+  stroke: #1d4ed8;
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+}
+
+.map-router {
+  pointer-events: none;
+}
+
+.map-router__dot {
+  fill: #1d4ed8;
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+
+.map-router__label {
+  font-size: 14px;
+  font-weight: 700;
+  fill: #1e3a8a;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
+.floorplan-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 0.5rem;
+}
+
+/* ---- Charts and reports -------------------------------------------------- */
+
+.chart-wrap {
+  position: relative;
+  height: 320px;
+  min-width: 0;
+}
+
+.report-heatmap {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.recommendation-list {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+
+.recommendation-list li {
+  margin-bottom: 0.6rem;
+}
+
+.table--compact th,
+.table--compact td {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+.table--compact th {
+  width: 220px;
+  text-align: left;
+}
+
+.empty-state--compact {
+  padding: 1.25rem;
+}
+
+.tag--success {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+/* ---- Heatmap view controls ------------------------------------------------ */
+
+.heatmap__svg.hide-values .cell__value,
+.heatmap__svg.hide-values .cell__count,
+.heatmap__svg.hide-values .cell__label {
+  display: none;
+}
+
+.cell.is-below-threshold > rect:first-child {
+  stroke: #0f172a;
+  stroke-width: 4;
+  stroke-dasharray: 7 3;
+}
+
+/* ---- Responsive ----------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .site-nav__link {
+    padding: 0.4rem 0.55rem;
+    font-size: 0.82rem;
+  }
+
+  .chart-wrap {
+    height: 280px;
+  }
+}
+
+@media (max-width: 720px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .score-card .card__header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .score-badge {
+    justify-items: start;
+  }
+}

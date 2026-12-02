@@ -679,3 +679,47 @@ def test_to_dict_contains_the_raw_values():
     assert data["signal_dbm"] == -64.0
     assert data["can_record"] is True
     assert len(data["fields"]) == 9
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: nearby-network parsing for the comparison page
+# ---------------------------------------------------------------------------
+
+
+def test_parse_nmcli_wifi_list_reads_every_column():
+    output = (
+        "yes:CampusNet:AA\\:BB\\:CC\\:00\\:00\\:01:36:5180 MHz:82:WPA2\n"
+        "no:Lab\\:Guest:AA\\:BB\\:CC\\:00\\:00\\:02:6:2437 MHz:61:WPA2\n"
+    )
+    networks = parse_nmcli_wifi_list(output)
+
+    assert len(networks) == 2
+    assert networks[0] == {
+        "active": "yes",
+        "ssid": "CampusNet",
+        "bssid": "AA:BB:CC:00:00:01",
+        "channel": "36",
+        "frequency": "5180 MHz",
+        "signal": "82",
+        "security": "WPA2",
+    }
+    # Escaped colons inside the SSID are restored and do not shift the columns.
+    assert networks[1]["ssid"] == "Lab:Guest"
+    assert networks[1]["signal"] == "61"
+
+
+def test_parse_nmcli_wifi_list_supports_the_five_column_form():
+    networks = parse_nmcli_wifi_list("no:Cafe:11\\:22\\:33\\:44\\:55\\:66:11:54\n")
+    assert networks == [
+        {
+            "active": "no",
+            "ssid": "Cafe",
+            "bssid": "11:22:33:44:55:66",
+            "channel": "11",
+            "signal": "54",
+        }
+    ]
+
+
+def test_parse_nmcli_wifi_list_skips_malformed_rows():
+    assert parse_nmcli_wifi_list("too:few\n\n") == []

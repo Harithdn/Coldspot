@@ -10,7 +10,7 @@
   </div>
 </div>
 
-<form method="post" action="{{ url_for('survey.create_survey') }}" class="card form form--narrow" novalidate>
+<form method="post" action="{{ url_for('survey.create_survey') }}" class="card form form--narrow" enctype="multipart/form-data" novalidate>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="form-field {% if errors.name %}has-error{% endif %}">
     <label for="name">Survey name</label>
@@ -59,6 +59,46 @@
   <div class="grid-preview" data-grid-preview data-max="{{ max_grid_size }}" hidden>
     <p class="grid-preview__title">Grid preview</p>
     <div class="grid-preview__cells" data-grid-preview-cells></div>
+  </div>
+
+  <fieldset class="form-fieldset">
+    <legend>Mapping style</legend>
+    <label class="radio-card">
+      <input type="radio" name="mapping_mode" value="grid"
+             {% if form.get('mapping_mode', 'grid') != 'floorplan' %}checked{% endif %}>
+      <span><strong>Grid-based mapping</strong>
+        <small>Use the reference grid above. This is the Phase 1 workflow.</small></span>
+    </label>
+    <label class="radio-card">
+      <input type="radio" name="mapping_mode" value="floorplan"
+             {% if form.get('mapping_mode') == 'floorplan' %}checked{% endif %}>
+      <span><strong>Floor-plan-based mapping</strong>
+        <small>Upload a PNG/JPG floor plan and place points on it. The grid stays as a reference.</small></span>
+    </label>
+    {% if errors.mapping_mode %}<p class="field-error">{{ errors.mapping_mode }}</p>{% endif %}
+  </fieldset>
+
+  <div class="form-row">
+    <div class="form-field {% if errors.floorplan_width_m %}has-error{% endif %}">
+      <label for="floorplan_width_m">Floor-plan width (metres, optional)</label>
+      <input type="number" id="floorplan_width_m" name="floorplan_width_m" step="0.1" min="0.1" max="10000"
+             value="{{ form.get('floorplan_width_m') or '' }}" placeholder="20">
+      {% if errors.floorplan_width_m %}<p class="field-error">{{ errors.floorplan_width_m }}</p>{% endif %}
+    </div>
+    <div class="form-field {% if errors.floorplan_height_m %}has-error{% endif %}">
+      <label for="floorplan_height_m">Floor-plan height (metres, optional)</label>
+      <input type="number" id="floorplan_height_m" name="floorplan_height_m" step="0.1" min="0.1" max="10000"
+             value="{{ form.get('floorplan_height_m') or '' }}" placeholder="12">
+      {% if errors.floorplan_height_m %}<p class="field-error">{{ errors.floorplan_height_m }}</p>{% endif %}
+    </div>
+  </div>
+  <p class="field-hint">Real dimensions are optional. They let ColdSpot show positions in metres instead of percentages.</p>
+
+  <div class="form-field {% if errors.floorplan_image %}has-error{% endif %}">
+    <label for="floorplan_image">Floor-plan image (PNG, JPG or JPEG, optional)</label>
+    <input type="file" id="floorplan_image" name="floorplan_image" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+    <p class="field-hint">Images are validated and re-encoded before storage. Maximum size is 8 MB.</p>
+    {% if errors.floorplan_image %}<p class="field-error">{{ errors.floorplan_image }}</p>{% endif %}
   </div>
 
   <div class="form-actions">
